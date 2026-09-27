@@ -2,7 +2,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:schlagier/src/game_models.dart';
+import 'package:schlagier/src/features/game/domain/game_models.dart';
 
 class RoomActionException implements Exception {
   RoomActionException({required this.message, this.retryable = false});

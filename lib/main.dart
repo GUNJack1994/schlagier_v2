@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:schlagier/src/firebase_bootstrap.dart';
-import 'package:schlagier/src/lobby_screen.dart';
+import 'package:schlagier/src/core/config/firebase_bootstrap.dart';
+import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
 
-export 'src/game_board_screen.dart';
-export 'src/game_models.dart';
-export 'src/lobby_screen.dart';
+export 'src/features/game/presentation/game_board_screen.dart';
+export 'src/features/game/domain/game_models.dart';
+export 'src/features/lobby/presentation/lobby_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

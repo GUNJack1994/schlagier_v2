@@ -1,0 +1,18 @@
+{
+  "name": "schlagier-rules-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --project schlagier --only firestore \"node --test firestore.rules.test.mjs\"",
+    "seed:tracks": "node tool/seed_tracks.mjs",
+    "import:tracks": "node tool/import_tracks_csv.mjs",
+    "test:flutter:coverage": "flutter test --coverage",
+    "check:coverage": "dart run tool/check_coverage.dart coverage/lcov.info 30"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.10.0",
+    "firebase-admin": "^14.3.0",
+    "firebase-tools": "^15.14.0"
+  }
+}

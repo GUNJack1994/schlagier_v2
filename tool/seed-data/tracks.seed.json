@@ -1,0 +1,82 @@
+[
+  {
+    "id": "track-1981-tainted-love",
+    "year": 1981,
+    "title": "Tainted Love",
+    "artist": "Soft Cell",
+    "youtubeId": "https://www.youtube.com/watch?v=XZVpR3Pk-r8",
+    "qrCodeData": "https://www.youtube.com/watch?v=XZVpR3Pk-r8"
+  },
+  {
+    "id": "track-1987-faith",
+    "year": 1987,
+    "title": "Faith",
+    "artist": "George Michael",
+    "youtubeId": "https://www.youtube.com/watch?v=6Cs3Pvmmv0E",
+    "qrCodeData": "https://www.youtube.com/watch?v=6Cs3Pvmmv0E"
+  },
+  {
+    "id": "track-1992-rhythm-is-a-dancer",
+    "year": 1992,
+    "title": "Rhythm Is a Dancer",
+    "artist": "Snap!",
+    "youtubeId": "https://www.youtube.com/watch?v=JYIaWeX7sYI",
+    "qrCodeData": "https://www.youtube.com/watch?v=JYIaWeX7sYI"
+  },
+  {
+    "id": "track-1999-smooth",
+    "year": 1999,
+    "title": "Smooth",
+    "artist": "Santana",
+    "youtubeId": "https://www.youtube.com/watch?v=6Whgn_iE5uc",
+    "qrCodeData": "https://www.youtube.com/watch?v=6Whgn_iE5uc"
+  },
+  {
+    "id": "track-2003-crazy-in-love",
+    "year": 2003,
+    "title": "Crazy in Love",
+    "artist": "Beyonce",
+    "youtubeId": "https://www.youtube.com/watch?v=ViwtNLUqkMY",
+    "qrCodeData": "https://www.youtube.com/watch?v=ViwtNLUqkMY"
+  },
+  {
+    "id": "track-2005-hollaback-girl",
+    "year": 2005,
+    "title": "Hollaback Girl",
+    "artist": "Gwen Stefani",
+    "youtubeId": "https://www.youtube.com/watch?v=Kgjkth6BRRY",
+    "qrCodeData": "https://www.youtube.com/watch?v=Kgjkth6BRRY"
+  },
+  {
+    "id": "track-2013-royals",
+    "year": 2013,
+    "title": "Royals",
+    "artist": "Lorde",
+    "youtubeId": "https://www.youtube.com/watch?v=nlcIKh6sBtc",
+    "qrCodeData": "https://www.youtube.com/watch?v=nlcIKh6sBtc"
+  },
+  {
+    "id": "track-2016-one-dance",
+    "year": 2016,
+    "title": "One Dance",
+    "artist": "Drake",
+    "youtubeId": "https://www.youtube.com/watch?v=oygrmJFKYZY",
+    "qrCodeData": "https://www.youtube.com/watch?v=oygrmJFKYZY"
+  },
+  {
+    "id": "track-2019-blinding-lights",
+    "year": 2019,
+    "title": "Blinding Lights",
+    "artist": "The Weeknd",
+    "youtubeId": "https://www.youtube.com/watch?v=4NRXx6U8ABQ",
+    "qrCodeData": "https://www.youtube.com/watch?v=4NRXx6U8ABQ"
+  },
+  {
+    "id": "track-2021-levitating",
+    "year": 2021,
+    "title": "Levitating",
+    "artist": "Dua Lipa",
+    "youtubeId": "https://www.youtube.com/watch?v=TUVcZfQe-Kw",
+    "qrCodeData": "https://www.youtube.com/watch?v=TUVcZfQe-Kw"
+  }
+]

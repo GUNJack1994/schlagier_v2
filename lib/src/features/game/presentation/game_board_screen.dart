@@ -2,12 +2,12 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:schlagier/src/firestore_room_service.dart';
-import 'package:schlagier/src/game_models.dart';
-import 'package:schlagier/src/lobby_screen.dart';
-import 'package:schlagier/src/music_parser.dart';
-import 'package:schlagier/src/music_player_screen.dart';
-import 'package:schlagier/src/qr_scanner_screen.dart';
+import 'package:schlagier/src/data/remote/firestore_room_service.dart';
+import 'package:schlagier/src/features/game/domain/game_models.dart';
+import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
+import 'package:schlagier/src/features/music/domain/music_parser.dart';
+import 'package:schlagier/src/features/music/presentation/music_player_screen.dart';
+import 'package:schlagier/src/features/music/presentation/qr_scanner_screen.dart';
 
 class GameBoardScreen extends StatefulWidget {
   const GameBoardScreen({

@@ -3,10 +3,10 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:schlagier/src/firestore_room_service.dart';
-import 'package:schlagier/src/game_board_screen.dart';
-import 'package:schlagier/src/game_models.dart';
-import 'package:schlagier/src/lobby_screen.dart';
+import 'package:schlagier/src/data/remote/firestore_room_service.dart';
+import 'package:schlagier/src/features/game/presentation/game_board_screen.dart';
+import 'package:schlagier/src/features/game/domain/game_models.dart';
+import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
 
 class RoomLobbyScreen extends StatefulWidget {
   const RoomLobbyScreen({

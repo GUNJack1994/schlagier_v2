@@ -26,8 +26,8 @@ class FirebaseBootstrap {
 
       if (useFirebaseEmulator) {
         _connectToEmulators();
-        await _discardStaleAuthSession();
       }
+      await _discardStaleAuthSession();
       return true;
     } catch (_) {
       return false;

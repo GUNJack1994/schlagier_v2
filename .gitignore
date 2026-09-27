@@ -33,6 +33,13 @@ migrate_working_dir/
 /build/
 /coverage/
 
+# Node.js dependencies and Firebase CLI state
+/node_modules/
+/.firebase/
+
+# Machine-specific Android SDK path
+/android/local.properties
+
 # Symbolication related
 app.*.symbols
 

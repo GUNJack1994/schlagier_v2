@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:schlagier/src/room_lobby_screen.dart';
+import 'package:schlagier/src/features/game/presentation/room_lobby_screen.dart';
 
 class LobbyScreen extends StatefulWidget {
   const LobbyScreen({super.key, required this.firebaseReady});

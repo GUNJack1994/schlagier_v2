@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:schlagier/src/game_models.dart';
-import 'package:schlagier/src/music_parser.dart';
-import 'package:schlagier/src/music_player_screen.dart';
+import 'package:schlagier/src/features/game/domain/game_models.dart';
+import 'package:schlagier/src/features/music/domain/music_parser.dart';
+import 'package:schlagier/src/features/music/presentation/music_player_screen.dart';
 
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key, required this.track});

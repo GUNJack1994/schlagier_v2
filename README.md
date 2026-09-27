@@ -1,6 +1,32 @@
-# schlagier
+# Schlagier
 
-A new Flutter project.
+Schlagier is a multiplayer music timeline game built with Flutter, Firebase
+Authentication, and Cloud Firestore. Players place tracks by release year,
+challenge placements with tokens, and play together in realtime rooms.
+
+## Project Structure
+
+```text
+lib/
+	main.dart                         App entry point and root widget
+	firebase_options.dart             FlutterFire-generated platform config
+	src/
+		core/config/                    Firebase initialization and emulator setup
+		data/remote/                    Firestore-backed data access
+		features/
+			game/domain/                  Game and player models
+			game/presentation/            Room lobby and game board screens
+			lobby/presentation/           Room entry screen
+			music/domain/                 Music and YouTube parsing
+			music/presentation/           Scanner and playback screens
+test/                               Flutter tests
+tool/
+	seed-data/                        Starter track-pack JSON data
+	*.mjs, *.dart                     Development and data import scripts
+```
+
+Platform folders (`android`, `ios`, `web`, `windows`, `linux`, and `macos`)
+contain Flutter platform runners and configuration.
 
 ## Firebase Setup
 
@@ -54,7 +80,11 @@ firebase deploy --only firestore:rules,firestore:indexes
 Room documents are stored under:
 
 - `rooms/{roomCode}`
-- `tracks/{trackId}`
+
+Track packs and their tracks are stored under:
+
+- `trackPacks/{packId}`
+- `trackPacks/{packId}/tracks/{trackId}`
 
 Main fields:
 
@@ -74,8 +104,8 @@ Music catalog documents contain:
 - `qrCodeData`
 
 The app reads the catalog from Firestore after anonymous sign-in. The host
-selects a track from that catalog when starting a round; the selected track is
-then stored in the room document as `currentTrack`.
+selects a pack in the lobby, and the game deals tracks from that pack. The
+current track is stored in the room document as `currentTrack`.
 
 Track lists are stored as Firestore packs. Each pack is a document at
 `trackPacks/{packId}` with a `name` and optional `description`; its cards are
@@ -95,8 +125,9 @@ npm run seed:tracks -- schlagier
 ```
 
 Alternatively, set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON
-file before running the seed command. The script only writes the `tracks`
-collection and is safe to run again because document IDs are deterministic.
+file before running the seed command. The script creates or updates the starter
+packs and their track documents, so it can be run again to refresh the same
+seed data.
 
 For local development, start the emulator and set
 `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` before running the same command. In
@@ -105,7 +136,7 @@ that mode no cloud credentials are used.
 Rules enforce:
 
 - authenticated access only,
-- read access only for room members,
+- authenticated room reads (the room code acts as the invite),
 - valid room schema,
 - safe player membership transition (member update or self-join),
 - no client-side deletes of room documents.
@@ -154,16 +185,33 @@ npm run check:coverage
 
 Threshold logic is implemented in `tool/check_coverage.dart`.
 
-## Getting Started
+## Run Locally
 
-This project is a starting point for a Flutter application.
+Install Flutter dependencies and launch the app:
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+flutter pub get
+flutter run
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+To use the local Firebase Emulator Suite, start the Auth and Firestore
+emulators, then launch with:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```bash
+flutter run --dart-define=USE_FIREBASE_EMULATOR=true
+```
+
+See [Firebase Setup](#firebase-setup) for emulator and project configuration.
+
+## Verification
+
+Run Flutter tests and static analysis:
+
+```bash
+flutter test
+flutter analyze
+```
+
+Firestore rules tests and the coverage threshold are described in the sections
+above and can be run with `npm run test:rules` and
+`npm run test:flutter:coverage`.

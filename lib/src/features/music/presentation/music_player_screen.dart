@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:schlagier/src/music_parser.dart';
+import 'package:schlagier/src/features/music/domain/music_parser.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 
 class MusicPlayerScreen extends StatefulWidget {
