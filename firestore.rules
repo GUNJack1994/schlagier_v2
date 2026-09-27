@@ -1,0 +1,400 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function requiredRoomKeys(data) {
+      return data.keys().hasOnly([
+        'status',
+        'turnPlayerId',
+        'hostPlayerId',
+        'currentTrack',
+        'timeLocation',
+        'placedTokens',
+        'challengeResponses',
+        'guessedTitle',
+        'guessedArtist',
+        'guessApprovals',
+        'usedTrackIds',
+        'selectedPackId',
+        'selectedPackName',
+        'expiresAt',
+        'players',
+      ]);
+    }
+
+    function isValidStatus(status) {
+      return status in ['guessing', 'guessReview', 'playing', 'challenging', 'roundSummary', 'gameOver'];
+    }
+
+    function isTrack(track) {
+      return track is map
+        && track.keys().hasOnly(['id', 'year', 'title', 'artist', 'youtubeId', 'qrCodeData'])
+        && track.id is string
+        && track.id.size() > 0
+        && track.year is int
+        && track.year >= 1900
+        && track.year <= 2100
+        && track.title is string
+        && track.title.size() > 0
+        && track.artist is string
+        && track.artist.size() > 0
+        && (!('youtubeId' in track) || track.youtubeId == null || track.youtubeId is string)
+        && (!('qrCodeData' in track) || track.qrCodeData == null || track.qrCodeData is string);
+    }
+
+    function isPlayer(player) {
+      return player is map
+        && player.keys().hasOnly(['id', 'name', 'tokensCount', 'isReady', 'timeline'])
+        && player.id is string
+        && player.name is string
+        && player.tokensCount is int
+        && player.tokensCount >= 0
+        && player.tokensCount <= 5
+        && player.isReady is bool
+        && player.timeline is list
+        && player.timeline.size() <= 10;
+    }
+
+    function hasValidPlayers(data) {
+      return data.players is map
+        && data.players.size() >= 0
+        && data.players.size() <= 8;
+    }
+
+    function hasValidTurnPlayer(data) {
+      return data.turnPlayerId is string
+        && (data.players.size() == 0
+          || data.players.keys().hasAny([data.turnPlayerId]));
+    }
+
+    function hasValidHostPlayer(data) {
+      return data.hostPlayerId is string
+        && (data.players.size() == 0
+          || data.players.keys().hasAny([data.hostPlayerId]));
+    }
+
+    function hasValidRoundFields(data) {
+      return (data.currentTrack == null || isTrack(data.currentTrack))
+        && (data.timeLocation == null || data.timeLocation is int)
+        && (data.timeLocation == null || data.timeLocation >= 0)
+        && data.placedTokens is list
+        && data.placedTokens.size() <= 8
+        && data.challengeResponses is map
+        && (data.guessedTitle == null || data.guessedTitle is string)
+        && (data.guessedArtist == null || data.guessedArtist is string)
+        && data.guessApprovals is map;
+    }
+
+    function hasValidTrackPack(data) {
+      return (data.selectedPackId == null || data.selectedPackId is string)
+        && (data.selectedPackName == null || data.selectedPackName is string);
+    }
+
+    function hasValidExpiry(data) {
+      return data.expiresAt == null
+        || (data.status == 'gameOver' && data.expiresAt is timestamp);
+    }
+
+    function hasValidUsedTracks(data) {
+      return data.usedTrackIds is list
+        && data.usedTrackIds.size() <= 100;
+    }
+
+    function hasValidPlacedTokenShape(token) {
+      return token is map
+        && token.keys().hasOnly(['playerId', 'targetIndex'])
+        && token.playerId is string
+        && token.targetIndex is int
+        && token.targetIndex >= 0;
+    }
+
+    function hasValidRequesterPlayer(data) {
+      let requesterPlayer = data.players[request.auth.uid];
+
+      return data.players.keys().hasAny([request.auth.uid])
+        && isPlayer(requesterPlayer)
+        && requesterPlayer.id == request.auth.uid
+        && requesterPlayer.name.size() > 0
+        && requesterPlayer.name.size() <= 40;
+    }
+
+    function isValidTimelineIndexForActivePlayer(data, index) {
+      let activeTimeline = data.players[data.turnPlayerId].timeline;
+      return activeTimeline is list
+        && index >= 0
+        && index <= activeTimeline.size();
+    }
+
+    function isValidRoomDoc(data) {
+      return requiredRoomKeys(data)
+        && isValidStatus(data.status)
+        && hasValidPlayers(data)
+        && hasValidHostPlayer(data)
+        && hasValidTurnPlayer(data)
+        && hasValidRoundFields(data)
+        && hasValidTrackPack(data)
+        && hasValidExpiry(data)
+        && hasValidUsedTracks(data);
+    }
+
+    function isMember(data) {
+      return data.players.keys().hasAny([request.auth.uid]);
+    }
+
+    function deletableOnMemberExit() {
+      return resource.data.players.keys().hasOnly([request.auth.uid])
+        ;
+    }
+
+    function membershipTransitionAllowed() {
+      let oldKeys = resource.data.players.keys();
+      let newKeys = request.resource.data.players.keys();
+
+      return (
+          oldKeys.hasAny([request.auth.uid])
+            && oldKeys.hasAll(newKeys)
+            && newKeys.hasAll(oldKeys)
+        ) || (
+          !oldKeys.hasAny([request.auth.uid])
+            && newKeys.size() == oldKeys.size() + 1
+            && newKeys.hasAll(oldKeys)
+            && newKeys.hasAny([request.auth.uid])
+        ) || (
+          oldKeys.hasAny([request.auth.uid])
+            && oldKeys.size() == newKeys.size() + 1
+            && oldKeys.hasAll(newKeys)
+            && !newKeys.hasAny([request.auth.uid])
+        );
+    }
+
+    function statusTransitionAllowed() {
+      return (
+        resource.data.status == 'playing'
+          && request.resource.data.status in ['guessing', 'playing', 'challenging', 'gameOver']
+      ) || (
+        resource.data.status == 'guessing'
+          && request.resource.data.status in ['guessing', 'guessReview', 'challenging', 'playing', 'gameOver']
+      ) || (
+        resource.data.status == 'guessReview'
+          && request.resource.data.status in ['guessReview', 'challenging', 'playing', 'gameOver']
+      ) || (
+        resource.data.status == 'challenging'
+          && request.resource.data.status in ['challenging', 'playing', 'roundSummary', 'gameOver']
+      ) || (
+        resource.data.status == 'roundSummary'
+          && request.resource.data.status in ['roundSummary', 'playing', 'gameOver']
+      ) || (
+        resource.data.status == 'gameOver'
+          && request.resource.data.status == 'gameOver'
+      );
+    }
+
+    function nonActiveCoreUnchanged() {
+      return request.resource.data.status == resource.data.status
+        && request.resource.data.turnPlayerId == resource.data.turnPlayerId
+        && request.resource.data.hostPlayerId == resource.data.hostPlayerId
+        && request.resource.data.currentTrack == resource.data.currentTrack
+        && request.resource.data.timeLocation == resource.data.timeLocation
+        && request.resource.data.usedTrackIds == resource.data.usedTrackIds
+        && request.resource.data.selectedPackId == resource.data.selectedPackId
+        && request.resource.data.selectedPackName == resource.data.selectedPackName
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && request.resource.data.guessedTitle == resource.data.guessedTitle
+        && request.resource.data.guessedArtist == resource.data.guessedArtist
+        && request.resource.data.guessApprovals == resource.data.guessApprovals;
+    }
+
+    function onlySelfPlayerPayloadChanged() {
+      let playersDiff = request.resource.data.players.diff(resource.data.players);
+      return playersDiff.addedKeys().size() == 0
+        && playersDiff.removedKeys().size() == 0
+        && playersDiff.changedKeys().hasOnly([request.auth.uid]);
+    }
+
+    function isValidChallengeWriteByNonActiveMember() {
+      let oldTokens = resource.data.placedTokens;
+      let newTokens = request.resource.data.placedTokens;
+      let oldSize = oldTokens.size();
+      let oldPlayer = resource.data.players[request.auth.uid];
+      let newPlayer = request.resource.data.players[request.auth.uid];
+      let playerDiff = newPlayer.diff(oldPlayer);
+      let responseDiff = request.resource.data.challengeResponses.diff(
+        resource.data.challengeResponses,
+      );
+
+      return resource.data.players.keys().hasAny([request.auth.uid])
+        && request.auth.uid != resource.data.turnPlayerId
+        && resource.data.status == 'challenging'
+        && request.resource.data.status == 'challenging'
+        && nonActiveCoreUnchanged()
+        && onlySelfPlayerPayloadChanged()
+        && playerDiff.addedKeys().size() == 0
+        && playerDiff.removedKeys().size() == 0
+        && playerDiff.changedKeys().hasOnly(['tokensCount'])
+        && newPlayer.tokensCount == oldPlayer.tokensCount - 1
+        && responseDiff.addedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.challengeResponses[request.auth.uid] == true
+        && newTokens.size() == oldSize + 1
+        && hasValidPlacedTokenShape(newTokens[oldSize])
+        && newTokens[oldSize].playerId == request.auth.uid
+        && newTokens[oldSize].targetIndex != resource.data.timeLocation
+        && isValidTimelineIndexForActivePlayer(
+          resource.data,
+          newTokens[oldSize].targetIndex,
+        );
+    }
+
+    function isValidPassWriteByNonActiveMember() {
+      let responseDiff = request.resource.data.challengeResponses.diff(
+        resource.data.challengeResponses,
+      );
+
+      return resource.data.players.keys().hasAny([request.auth.uid])
+        && request.auth.uid != resource.data.turnPlayerId
+        && resource.data.status == 'challenging'
+        && request.resource.data.status == 'challenging'
+        && nonActiveCoreUnchanged()
+        && request.resource.data.placedTokens == resource.data.placedTokens
+        && request.resource.data.players == resource.data.players
+        && responseDiff.addedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.challengeResponses[request.auth.uid] == false;
+    }
+
+    function isValidReadyToggleUpdate() {
+      let playersDiff = request.resource.data.players.diff(resource.data.players);
+      let oldPlayer = resource.data.players[request.auth.uid];
+      let newPlayer = request.resource.data.players[request.auth.uid];
+      let playerDiff = newPlayer.diff(oldPlayer);
+
+      return isMember(resource.data)
+        && playersDiff.addedKeys().size() == 0
+        && playersDiff.removedKeys().size() == 0
+        && playersDiff.changedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players'])
+        && playerDiff.addedKeys().size() == 0
+        && playerDiff.removedKeys().size() == 0
+        && playerDiff.changedKeys().hasOnly(['isReady'])
+        && oldPlayer.isReady != newPlayer.isReady;
+    }
+
+    function isValidGuessReviewByNonActiveMember() {
+      let approvalsDiff = request.resource.data.guessApprovals.diff(resource.data.guessApprovals);
+      return isMember(resource.data)
+        && request.auth.uid != resource.data.turnPlayerId
+        && resource.data.status == 'guessReview'
+        && request.resource.data.status in ['guessReview', 'challenging']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'players', 'guessedTitle', 'guessedArtist', 'guessApprovals'
+        ])
+        && approvalsDiff.addedKeys().hasOnly([request.auth.uid]);
+    }
+
+    function isValidSelfJoinUpdate() {
+      let oldKeys = resource.data.players.keys();
+      let newKeys = request.resource.data.players.keys();
+      let playersDiff = request.resource.data.players.diff(resource.data.players);
+
+      return !oldKeys.hasAny([request.auth.uid])
+        && newKeys.size() == oldKeys.size() + 1
+        && newKeys.hasAll(oldKeys)
+        && newKeys.hasAny([request.auth.uid])
+        && playersDiff.addedKeys().hasOnly([request.auth.uid])
+        && playersDiff.changedKeys().size() == 0
+        && playersDiff.removedKeys().size() == 0
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.turnPlayerId == resource.data.turnPlayerId
+        && request.resource.data.hostPlayerId == resource.data.hostPlayerId
+        && request.resource.data.currentTrack == resource.data.currentTrack
+        && request.resource.data.timeLocation == resource.data.timeLocation
+        && request.resource.data.usedTrackIds == resource.data.usedTrackIds
+        && request.resource.data.selectedPackId == resource.data.selectedPackId
+        && request.resource.data.selectedPackName == resource.data.selectedPackName
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && request.resource.data.placedTokens == resource.data.placedTokens
+        && hasValidRequesterPlayer(request.resource.data)
+        && request.resource.data.players[request.auth.uid].tokensCount == 2;
+    }
+
+    function isValidSelfLeaveUpdate() {
+      let oldKeys = resource.data.players.keys();
+      let newKeys = request.resource.data.players.keys();
+      let playersDiff = request.resource.data.players.diff(resource.data.players);
+      let leavingHost = request.auth.uid == resource.data.hostPlayerId;
+      let leavingTurnPlayer = request.auth.uid == resource.data.turnPlayerId;
+
+      return oldKeys.hasAny([request.auth.uid])
+        && oldKeys.size() == newKeys.size() + 1
+        && oldKeys.hasAll(newKeys)
+        && !newKeys.hasAny([request.auth.uid])
+        && playersDiff.removedKeys().hasOnly([request.auth.uid])
+        && playersDiff.addedKeys().size() == 0
+        && playersDiff.changedKeys().size() == 0
+        && request.resource.data.status == 'playing'
+        && request.resource.data.currentTrack == null
+        && request.resource.data.timeLocation == null
+        && request.resource.data.placedTokens.size() == 0
+        && (
+          leavingHost
+            ? request.resource.data.hostPlayerId is string
+              && (newKeys.size() == 0
+                || newKeys.hasAny([request.resource.data.hostPlayerId]))
+            : request.resource.data.hostPlayerId == resource.data.hostPlayerId
+        )
+        && (
+          leavingHost || leavingTurnPlayer
+            ? request.resource.data.turnPlayerId is string
+              && (newKeys.size() == 0
+                || newKeys.hasAny([request.resource.data.turnPlayerId]))
+            : request.resource.data.turnPlayerId == resource.data.turnPlayerId
+        );
+    }
+
+    match /rooms/{roomCode} {
+      // Knowing the room code is the invite; any signed-in user may read it
+      // (required so a new player can join without being a member yet).
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && isValidRoomDoc(request.resource.data)
+        && hasValidRequesterPlayer(request.resource.data)
+        && request.resource.data.players.keys().hasAny([request.auth.uid]);
+
+      allow update: if signedIn()
+        && isValidRoomDoc(request.resource.data)
+        && membershipTransitionAllowed()
+        && statusTransitionAllowed()
+        && (
+          (
+            isMember(resource.data)
+            && request.auth.uid == resource.data.turnPlayerId
+            && hasValidRequesterPlayer(request.resource.data)
+          )
+          || isValidChallengeWriteByNonActiveMember()
+          || isValidPassWriteByNonActiveMember()
+          || isValidReadyToggleUpdate()
+          || isValidGuessReviewByNonActiveMember()
+          || isValidSelfJoinUpdate()
+          || isValidSelfLeaveUpdate()
+        );
+
+    }
+
+    match /tracks/{trackId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /trackPacks/{packId} {
+      allow read: if signedIn();
+      allow write: if false;
+
+      match /tracks/{trackId} {
+        allow read: if signedIn();
+        allow write: if false;
+      }
+    }
+  }
+}

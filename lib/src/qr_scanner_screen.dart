@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import 'package:schlagier/src/game_models.dart';
+import 'package:schlagier/src/music_parser.dart';
+import 'package:schlagier/src/music_player_screen.dart';
+
+class QrScannerScreen extends StatefulWidget {
+  const QrScannerScreen({super.key, required this.track});
+
+  final TrackCard track;
+
+  @override
+  State<QrScannerScreen> createState() => _QrScannerScreenState();
+}
+
+class _QrScannerScreenState extends State<QrScannerScreen> {
+  bool isProcessing = false;
+
+  void _showErrorSnackbar(String message) {
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: <Widget>[
+            const Icon(Icons.error_outline_rounded, color: Colors.white),
+            const SizedBox(width: 10),
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: const Color(0xFFD32F2F),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _openPlayerFromInternalScan() async {
+    if (isProcessing) {
+      return;
+    }
+
+    setState(() {
+      isProcessing = true;
+    });
+
+    try {
+      final String payload = widget.track.effectiveQrCodeData ?? '';
+      final ParsedTrack parsed = MusicParser.parse(payload);
+
+      if (parsed.provider != MusicProvider.youtube || parsed.id.isEmpty) {
+        _showErrorSnackbar('Invalid track QR payload.');
+        return;
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => MusicPlayerScreen(track: parsed),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Internal scan error: $error');
+      _showErrorSnackbar('Could not open player.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isProcessing = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String qrPayload = widget.track.effectiveQrCodeData ?? '';
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0A0A),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(
+            Icons.arrow_back_ios_new_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                const Text(
+                  'Internal QR scan',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Tap the QR code to open player',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 24),
+                GestureDetector(
+                  onTap: isProcessing ? null : _openPlayerFromInternalScan,
+                  child: AnimatedOpacity(
+                    opacity: isProcessing ? 0.65 : 1,
+                    duration: const Duration(milliseconds: 160),
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.25),
+                            blurRadius: 14,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: qrPayload.isEmpty
+                          ? const SizedBox(
+                              width: 210,
+                              height: 210,
+                              child: Center(
+                                child: Text(
+                                  'No QR data',
+                                  style: TextStyle(color: Colors.black54),
+                                ),
+                              ),
+                            )
+                          : QrImageView(
+                              data: qrPayload,
+                              version: QrVersions.auto,
+                              size: 210,
+                              gapless: false,
+                              backgroundColor: Colors.white,
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (isProcessing)
+                  const CircularProgressIndicator(color: Color(0xFFFF0000)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

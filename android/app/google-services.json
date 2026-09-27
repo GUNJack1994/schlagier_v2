@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "553351515752",
+    "project_id": "schlagier",
+    "storage_bucket": "schlagier.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:553351515752:android:a70b05169606eeab10b5dd",
+        "android_client_info": {
+          "package_name": "com.example.schlagier"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTy7592zC4J4YaXxusIjWPhcOAcaBx4bE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:553351515752:android:2da78ea274a4a6be10b5dd",
+        "android_client_info": {
+          "package_name": "com.schlagier.schlagier"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTy7592zC4J4YaXxusIjWPhcOAcaBx4bE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,42 @@
+{
+	"firestore": {
+		"rules": "firestore.rules",
+		"indexes": "firestore.indexes.json"
+	},
+	"emulators": {
+		"firestore": {
+			"host": "127.0.0.1",
+			"port": 8080
+		},
+		"auth": {
+			"host": "127.0.0.1",
+			"port": 9099
+		},
+		"ui": {
+			"enabled": true
+		}
+	},
+	"flutter": {
+		"platforms": {
+			"android": {
+				"default": {
+					"projectId": "schlagier",
+					"appId": "1:553351515752:android:a70b05169606eeab10b5dd",
+					"fileOutput": "android/app/google-services.json"
+				}
+			},
+			"dart": {
+				"lib/firebase_options.dart": {
+					"projectId": "schlagier",
+					"configurations": {
+						"android": "1:553351515752:android:a70b05169606eeab10b5dd",
+						"ios": "1:553351515752:ios:2a6077d5ad9e486d10b5dd",
+						"macos": "1:553351515752:ios:2a6077d5ad9e486d10b5dd",
+						"web": "1:553351515752:web:9d464b43a63b51b110b5dd",
+						"windows": "1:553351515752:web:ad5e8a568034538710b5dd"
+					}
+				}
+			}
+		}
+	}
+}
