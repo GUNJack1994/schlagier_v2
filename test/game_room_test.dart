@@ -54,7 +54,7 @@ void main() {
       expect(room.status, GameStatus.playing);
     });
 
-    test('a close guess needs peer approval before awarding a token', () {
+    test('a close guess is reviewed after the card is revealed', () {
       final room = GameRoom.demo();
       room.startRound(
         const TrackCard(
@@ -67,14 +67,17 @@ void main() {
 
       room.choosePlacementForActivePlayer(1);
       room.submitGuess(title: 'Time After Tim', artist: 'Cyndi Lauper');
+      expect(room.status, GameStatus.challenging);
+      room.passChallenge(playerId: 'bob');
+      room.revealRound();
       expect(room.status, GameStatus.guessReview);
       room.reviewGuess(playerId: 'bob', accepted: true);
 
-      expect(room.status, GameStatus.challenging);
+      expect(room.status, GameStatus.playing);
       expect(room.players['alice']!.tokensCount, 3);
     });
 
-    test('any submitted guess requires peer approval before awarding a token', () {
+    test('an exact guess requires peer approval after the reveal', () {
       final room = GameRoom.demo();
       room.startRound(
         const TrackCard(
@@ -87,10 +90,12 @@ void main() {
 
       room.choosePlacementForActivePlayer(1);
       room.submitGuess(title: 'Time After Time', artist: 'Cyndi Lauper');
+      room.passChallenge(playerId: 'bob');
+      room.revealRound();
       expect(room.status, GameStatus.guessReview);
       room.reviewGuess(playerId: 'bob', accepted: true);
 
-      expect(room.status, GameStatus.challenging);
+      expect(room.status, GameStatus.playing);
       expect(room.players['alice']!.tokensCount, 3);
     });
 
@@ -107,10 +112,12 @@ void main() {
 
       room.choosePlacementForActivePlayer(1);
       room.submitGuess(title: 'Made Up Title', artist: 'Made Up Artist');
+      room.passChallenge(playerId: 'bob');
+      room.revealRound();
       expect(room.status, GameStatus.guessReview);
       room.reviewGuess(playerId: 'bob', accepted: false);
 
-      expect(room.status, GameStatus.challenging);
+      expect(room.status, GameStatus.playing);
       expect(room.players['alice']!.tokensCount, 2);
     });
 
@@ -127,10 +134,12 @@ void main() {
 
       room.choosePlacementForActivePlayer(1);
       room.submitGuess(title: 'Za zdrowie pan', artist: 'Czeslaw Spiewa');
+      room.passChallenge(playerId: 'bob');
+      room.revealRound();
       expect(room.status, GameStatus.guessReview);
       room.reviewGuess(playerId: 'bob', accepted: true);
 
-      expect(room.status, GameStatus.challenging);
+      expect(room.status, GameStatus.playing);
       expect(room.players['alice']!.tokensCount, 3);
     });
 
@@ -329,6 +338,51 @@ void main() {
       room.skipGuess();
       room.passChallenge(playerId: 'bob');
       expect(room.canReveal, isTrue);
+    });
+
+    test('a player cannot challenge after passing', () {
+      final GameRoom room = GameRoom(
+        roomCode: 'PASS42',
+        turnPlayerId: 'alice',
+        selectedPackId: 'pass-pack',
+        players: <String, PlayerState>{
+          'alice': PlayerState(
+            id: 'alice',
+            name: 'Alice',
+            isReady: true,
+            timeline: <TrackCard>[
+              TrackCard(
+                id: 'alice-track',
+                year: 2000,
+                title: 'Alice Track',
+                artist: 'Alice Artist',
+              ),
+            ],
+          ),
+          'bob': PlayerState(
+            id: 'bob',
+            name: 'Bob',
+            isReady: true,
+            timeline: const <TrackCard>[],
+          ),
+        },
+      );
+      room.startRound(
+        const TrackCard(
+          id: 'pass-track',
+          year: 2010,
+          title: 'Pass Track',
+          artist: 'Pass Artist',
+        ),
+      );
+      room.choosePlacementForActivePlayer(1);
+      room.skipGuess();
+      room.passChallenge(playerId: 'bob');
+
+      expect(
+        () => room.placeChallengeToken(playerId: 'bob', targetIndex: 0),
+        throwsStateError,
+      );
     });
 
     test('host player id survives serialization', () {

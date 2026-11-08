@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schlagier — propozycje usprawnień UX</title>
+  <style>
+    :root {
+      --ink: #202522;
+      --muted: #65716a;
+      --paper: #f5f3ec;
+      --white: #fffefa;
+      --coral: #ef6247;
+      --teal: #176d63;
+      --lime: #d8e991;
+      --line: #d9ddd5;
+      --dark: #222a26;
+    }
+    * { box-sizing: border-box; }
+    @page { size: A4; margin: 0; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #d7d9d3;
+      font-family: "Segoe UI", "Trebuchet MS", sans-serif;
+      font-size: 10pt;
+      line-height: 1.5;
+      letter-spacing: 0;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .page {
+      position: relative;
+      width: 210mm;
+      min-height: 297mm;
+      margin: 12mm auto;
+      padding: 19mm 20mm 18mm;
+      overflow: hidden;
+      background: var(--paper);
+      page-break-after: always;
+    }
+    .page:last-of-type { page-break-after: auto; }
+    .cover { display: flex; flex-direction: column; background: var(--dark); color: var(--white); }
+    .cover::after {
+      position: absolute;
+      right: -36mm;
+      bottom: 17mm;
+      width: 130mm;
+      height: 130mm;
+      border: 1px solid rgba(216, 233, 145, .34);
+      border-radius: 50%;
+      content: "";
+    }
+    .cover::before {
+      position: absolute;
+      right: -15mm;
+      bottom: 38mm;
+      width: 88mm;
+      height: 88mm;
+      border: 1px solid rgba(239, 98, 71, .6);
+      border-radius: 50%;
+      content: "";
+    }
+    .brand { display: flex; align-items: center; gap: 9px; font-size: 11pt; font-weight: 700; }
+    .brand-mark { width: 13px; height: 13px; border-radius: 50%; background: var(--coral); }
+    .cover-main { position: relative; z-index: 1; margin-top: 49mm; max-width: 145mm; }
+    .eyebrow { color: var(--teal); font-size: 8pt; font-weight: 800; letter-spacing: 1.1px; text-transform: uppercase; }
+    .cover .eyebrow { color: var(--lime); }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin: 13px 0 18px; font-family: Georgia, "Times New Roman", serif; font-size: 39pt; font-weight: 400; line-height: 1.08; letter-spacing: 0; }
+    .cover-subtitle { max-width: 125mm; color: #c4cdc5; font-size: 14pt; line-height: 1.55; }
+    .cover-rule { width: 20mm; height: 3px; margin: 12mm 0 8mm; background: var(--coral); }
+    .cover-meta { position: relative; z-index: 1; margin-top: auto; color: #c4cdc5; font-size: 9pt; }
+    .cover-meta strong { color: var(--white); }
+    .cover-stamp { display: inline-block; margin-top: 12px; padding: 5px 9px; border: 1px solid #66736b; border-radius: 2px; color: var(--lime); font-size: 8pt; }
+    .topline { display: flex; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 8pt; }
+    .topline strong { color: var(--ink); }
+    .section-head { margin: 11mm 0 6mm; }
+    h2 { margin: 7px 0 8px; font-family: Georgia, "Times New Roman", serif; font-size: 27pt; font-weight: 400; line-height: 1.13; }
+    h3 { margin-bottom: 5px; font-size: 11pt; line-height: 1.3; }
+    .dek { max-width: 155mm; margin: 0; color: var(--muted); font-size: 11pt; }
+    .footer { position: absolute; right: 20mm; bottom: 10mm; left: 20mm; display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 6px; color: var(--muted); font-size: 8pt; }
+    .footer .page-no { color: var(--ink); font-weight: 700; }
+    .lead { margin: 0 0 8mm; font-family: Georgia, "Times New Roman", serif; font-size: 17pt; line-height: 1.4; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8mm 0; }
+    .stat { min-height: 29mm; padding: 11px 12px; background: var(--white); border-top: 3px solid var(--teal); }
+    .stat b { display: block; margin-bottom: 3px; color: var(--teal); font-family: Georgia, serif; font-size: 21pt; font-weight: 400; }
+    .stat span { color: var(--muted); font-size: 8.5pt; }
+    .callout { margin: 7mm 0; padding: 13px 15px; border-left: 4px solid var(--coral); background: #fce6df; }
+    .callout p:last-child { margin-bottom: 0; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .principle { padding: 12px 13px; border: 1px solid var(--line); background: var(--white); }
+    .principle .num { color: var(--coral); font-size: 8pt; font-weight: 800; }
+    .principle p { margin: 0; color: var(--muted); font-size: 9pt; }
+    .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin: 8mm 0; }
+    .flow-item { min-height: 25mm; padding: 9px 8px; background: var(--dark); color: var(--white); }
+    .flow-item b { display: block; margin-bottom: 4px; color: var(--lime); font-size: 8pt; }
+    .flow-item span { font-size: 8pt; }
+    .recommendation { margin: 0 0 8px; padding: 11px 13px; background: var(--white); border: 1px solid var(--line); break-inside: avoid; }
+    .rec-head { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 4px; }
+    .priority { flex: 0 0 auto; min-width: 29px; padding: 2px 5px; border-radius: 2px; text-align: center; color: #fff; background: var(--coral); font-size: 7.5pt; font-weight: 800; }
+    .priority.p1 { background: var(--teal); }
+    .priority.p2 { background: #697454; }
+    .rec-head h3 { flex: 1; margin: 1px 0 0; }
+    .recommendation p { margin: 4px 0; font-size: 9pt; }
+    .evidence { color: var(--muted); }
+    .accept { color: var(--teal); font-size: 8.5pt !important; }
+    .accept strong { color: var(--ink); }
+    .mini-label { display: inline-block; margin-right: 4px; color: var(--coral); font-size: 7pt; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; }
+    .side-note { margin-top: 6mm; color: var(--muted); font-size: 8.5pt; }
+    .phase-list { margin: 0; padding: 0; list-style: none; }
+    .phase-list li { display: grid; grid-template-columns: 29mm 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .phase-list b { color: var(--teal); font-size: 9pt; }
+    .phase-list span { font-size: 9pt; }
+    .table { width: 100%; border-collapse: collapse; margin: 5mm 0; background: var(--white); font-size: 8.5pt; }
+    .table th { padding: 8px; text-align: left; color: var(--white); background: var(--dark); }
+    .table td { padding: 8px; vertical-align: top; border-bottom: 1px solid var(--line); }
+    .table td:first-child { font-weight: 700; }
+    .measure { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .measure div { padding: 9px 11px; border-left: 3px solid var(--teal); background: var(--white); font-size: 8.5pt; }
+    .measure b { display: block; margin-bottom: 2px; }
+    .closing { margin-top: 8mm; padding: 13px 15px; background: var(--lime); }
+    .closing p { margin: 0; font-family: Georgia, serif; font-size: 14pt; line-height: 1.4; }
+    .sources { margin-top: 7mm; color: var(--muted); font-size: 8pt; }
+    .page:last-of-type .section-head { margin-top: 7mm; margin-bottom: 4mm; }
+    .page:last-of-type .table { margin: 3mm 0; }
+    .page:last-of-type .table th,
+    .page:last-of-type .table td { padding: 5px 8px; }
+    .page:last-of-type .measure div { padding: 6px 9px; }
+    .page:last-of-type .closing { margin-top: 5mm; padding: 9px 12px; }
+    .page:last-of-type .sources { margin-top: 4mm; font-size: 7.5pt; line-height: 1.35; }
+    @media screen {
+      .page { box-shadow: 0 5px 25px rgba(0,0,0,.14); }
+    }
+    @media print {
+      body { background: white; }
+      .page { margin: 0; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <section class="page cover">
+    <div class="brand"><span class="brand-mark"></span> SCHLAGIER <span style="color:#9eaaa1;font-weight:400">/ DESIGN REVIEW</span></div>
+    <div class="cover-main">
+      <div class="eyebrow">Audyt heurystyczny · propozycje zmian</div>
+      <h1>Więcej muzyki.<br>Mniej zgadywania,<br>co kliknąć.</h1>
+      <p class="cover-subtitle">Kierunek UX dla gry, w której znajomi układają historię muzyki, słuchają ukrytych utworów i ryzykują żetonami.</p>
+      <div class="cover-rule"></div>
+      <p style="max-width:125mm;color:#d8e0d9">Dokument przekłada aktualne przepływy aplikacji na konkretne usprawnienia: od wejścia do pokoju po finał rundy.</p>
+    </div>
+    <div class="cover-meta"><strong>Materiał projektowy</strong><br>Opracowanie na podstawie przeglądu kodu i istniejących ekranów · 27 września 2026<br><span class="cover-stamp">HIPOTEZY DO WALIDACJI Z GRACZAMI</span></div>
+  </section>
+
+  <section class="page">
+    <div class="topline"><strong>SCHLAGIER</strong><span>01 / PODSUMOWANIE</span></div>
+    <div class="section-head"><div class="eyebrow">Punkt wyjścia</div><h2>Rdzeń gry jest ciekawy.<br>Interfejs powinien go odsłaniać.</h2><p class="dek">Schlagier łączy quiz muzyczny, oś czasu, rywalizację i wspólną zabawę w pokoju online. Największe ryzyko UX nie leży w braku funkcji, lecz w tym, że gracz musi sam odczytywać stan gry z wielu etykiet i ekranów.</p></div>
+    <p class="lead">Priorytet: sprawić, by w każdej chwili było jasne <em>czyja jest kolej</em>, <em>co teraz zrobić</em> i <em>co kosztuje decyzja</em>.</p>
+    <div class="stats">
+      <div class="stat"><b>3</b><span>momenty przed rozpoczęciem: wejście, gotowość, wybór paczki</span></div>
+      <div class="stat"><b>5</b><span>faz rundy, których statusy warto przełożyć na język gracza</span></div>
+      <div class="stat"><b>1</b><span>wspólny ekran powinien prowadzić przez całą kolejkę</span></div>
+    </div>
+    <div class="callout"><strong>Najważniejsza decyzja projektowa</strong><p>Oprzeć planszę na jednym, wyraźnym panelu „Teraz”, a resztę informacji podporządkować bieżącemu etapowi. Panele statusu, instrukcji fazy, akcji, zasobów i aktywności nie powinny konkurować o tę samą uwagę.</p></div>
+    <div class="grid-2">
+      <div class="principle"><span class="num">01 / PROWADZENIE</span><h3>Jedna główna akcja</h3><p>W danym momencie eksponuj następny właściwy krok. Opcje poboczne pokazuj dopiero wtedy, kiedy są dostępne.</p></div>
+      <div class="principle"><span class="num">02 / CZYTELNOŚĆ</span><h3>Stan zamiast żargonu</h3><p>„Czekamy na akceptację zgadywanki” wyjaśnia więcej niż wewnętrzna nazwa statusu rundy.</p></div>
+      <div class="principle"><span class="num">03 / INFORMACJA</span><h3>Koszt przed decyzją</h3><p>Pokazuj konsekwencję przy przycisku, zanim gracz wyda żeton lub potwierdzi wybór.</p></div>
+      <div class="principle"><span class="num">04 / ODPORNOŚĆ</span><h3>Sieć bez niespodzianek</h3><p>Stan połączenia i powrót do gry powinny być widoczne oraz możliwe do zrozumienia bez zgadywania.</p></div>
+    </div>
+    <div class="footer"><span>Przegląd istniejącego przepływu · nie badanie z użytkownikami</span><span class="page-no">02</span></div>
+  </section>
+
+  <section class="page">
+    <div class="topline"><strong>SCHLAGIER</strong><span>02 / WEJŚCIE DO GRY</span></div>
+    <div class="section-head"><div class="eyebrow">Przepływ przed rundą</div><h2>Od kodu pokoju<br>do wspólnego startu.</h2><p class="dek">Gracz zaczyna od kodu i nicku, dołącza do lobby, oznacza gotowość, a gospodarz wybiera paczkę i uruchamia rozgrywkę.</p></div>
+    <div class="flow">
+      <div class="flow-item"><b>01 / DOŁĄCZ</b><span>Kod pokoju + nick</span></div>
+      <div class="flow-item"><b>02 / SPRAWDŹ</b><span>Lista osób i połączenie</span></div>
+      <div class="flow-item"><b>03 / GOTOWOŚĆ</b><span>Potwierdź udział</span></div>
+      <div class="flow-item"><b>04 / WYBÓR</b><span>Gospodarz wybiera muzykę</span></div>
+      <div class="flow-item"><b>05 / START</b><span>Wspólna runda</span></div>
+    </div>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Rozdziel „Utwórz pokój” i „Dołącz do pokoju”</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Jeden ekran prosi o kod i nick, a jednocześnie generuje nowy kod pokoju. Nowa osoba może nie wiedzieć, czy tworzy pokój, czy wchodzi do istniejącego.</p><p><span class="mini-label">Propozycja</span>Dwie jednoznaczne ścieżki. „Utwórz pokój” generuje kod i prowadzi do lobby gospodarza; „Dołącz” pokazuje kod zaproszenia i nick. W obu: automatyczne wielkie litery, limit znaków i czytelne błędy przy polu.</p><p class="accept"><strong>Sprawdź:</strong> co najmniej 8/10 osób w teście wybiera właściwą ścieżkę bez podpowiedzi.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Pokaż zaproszenie jako element lobby, nie mały kod</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Kod można skopiować, ale ekran skupia się też na stanie technicznym, licznikach i aktywności.</p><p><span class="mini-label">Propozycja</span>Wyróżnij kod dużym, łatwym do odczytania zapisem oraz akcjami „Kopiuj kod” i „Udostępnij”. Pokaż liczbę graczy i jasny komunikat „Czekamy na co najmniej 2 gotowe osoby”.</p><p class="accept"><strong>Sprawdź:</strong> czas od utworzenia pokoju do dołączenia drugiej osoby; odsetek błędów przepisywania kodu.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p1">P1</span><h3>Przedstaw wybór paczki jako porównywalne opcje</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Paczki otwierają się w prostym oknie listy; ich nazwy i opisy są dostępne dopiero po spełnieniu warunku gotowości.</p><p><span class="mini-label">Propozycja</span>Lista lub arkusz wyboru z nazwą, krótkim opisem, klimatem i liczbą utworów, z widocznym wyborem aktualnym. Przed startem pokaż podsumowanie: paczka, gracze gotowi, kto uruchamia.</p><p class="accept"><strong>Sprawdź:</strong> gospodarz potrafi wskazać wybraną paczkę i warunek startu bez pomocy.</p></article>
+    <div class="footer"><span>Rekomendacje · P0 = krytyczne dla zrozumienia</span><span class="page-no">03</span></div>
+  </section>
+
+  <section class="page">
+    <div class="topline"><strong>SCHLAGIER</strong><span>03 / PLANSZA I KOLEJKA</span></div>
+    <div class="section-head"><div class="eyebrow">W trakcie rozgrywki</div><h2>Plansza ma prowadzić,<br>nie raportować.</h2><p class="dek">Aktualny ekran zbiera instrukcję fazy, status kolejki, oś czasu, zestaw akcji, postęp, graczy, żetony i historię. Na telefonie oznacza to długie przewijanie i trudniejszy wybór priorytetu.</p></div>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Zbuduj stały panel kolejki: faza → instrukcja → jedna akcja</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Stan gry i instrukcja są pokazywane w dwóch osobnych panelach, a „Round actions” grupuje wiele przycisków, w tym wyłączone.</p><p><span class="mini-label">Propozycja</span>U góry: „Twoja kolej / Kolej Ani” i krok w prostym języku. Poniżej jedna główna akcja; alternatywy jako drugorzędne. Gdy ruch jest zablokowany, napisz dlaczego i co musi się wydarzyć.</p><p class="accept"><strong>Sprawdź:</strong> gracz w każdej fazie poprawnie wskazuje następny krok w mniej niż 5 sekund.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Traktuj oś czasu jak główny obszar gry</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Karty mają szerokość 170 px, a oś jest poziomo przewijana; szczeliny wyboru i wyzwania pokazują tekstowe przyciski.</p><p><span class="mini-label">Propozycja</span>Wyraźna oś z latami, stałe pozycje kart i czytelne szczeliny „Wstaw tutaj”. Podczas wyzwania odróżnij typy znaczników kolorem i ikoną oraz pokaż liczbę głosów/żetonów w kontekście osi. Na małym ekranie ułatw trafienie i zachowaj widoczność sąsiednich kart.</p><p class="accept"><strong>Sprawdź:</strong> odsetek błędnych wyborów szczeliny; powodzenie interakcji na urządzeniu o szerokości 360 px.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p1">P1</span><h3>Przenieś żetony do stałego, widocznego licznika</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Stan żetonów znajduje się niżej na stronie, a ceny pojawiają się dopiero w etykietach „Skip (-1 token)” i „Buy card (-3 tokens)”.</p><p><span class="mini-label">Propozycja</span>Pokaż saldo blisko akcji. Zapisz koszt wprost („Pomiń · 1 żeton”, „Dobierz kartę · 3 żetony”, „Rzuć wyzwanie · 1 żeton”) i pokaż saldo po decyzji lub stan braku środków.</p><p class="accept"><strong>Sprawdź:</strong> brak przypadkowych wydatków i poprawne wskazanie kosztu przez gracza.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p1">P1</span><h3>Ujednolicić słownik faz i informacji o postępie</h3></div><p><span class="mini-label">Propozycja</span>Zastąp nazwy techniczne tłumaczeniem i krótkim opisem: „Umieść utwór”, „Zgadnij wykonawcę i tytuł”, „Przyjmij lub odrzuć”, „Czas na wyzwania”, „Wynik rundy”. Pokaż krok w sekwencji i wyjaśnij, co odblokuje działanie.</p><p class="accept"><strong>Sprawdź:</strong> uczestnicy testu bez instrukcji rozumieją, kiedy następuje ujawnienie utworu.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p2">P2</span><h3>Odchudź widok oczekujących graczy</h3></div><p><span class="mini-label">Propozycja</span>W czasie cudzej kolejki utrzymuj widoczną oś i prosty komunikat, kto gra. Szczegóły aktywności i gotowości pokaż niżej albo po rozwinięciu.</p><p class="accept"><strong>Sprawdź:</strong> gracz oczekujący nadal potrafi przewidzieć, co się wydarzy po bieżącym ruchu.</p></article>
+    <div class="footer"><span>Rekomendacje · kolejność według wpływu na rozgrywkę</span><span class="page-no">04</span></div>
+  </section>
+
+  <section class="page">
+    <div class="topline"><strong>SCHLAGIER</strong><span>04 / MUZYKA I ODPORNOŚĆ</span></div>
+    <div class="section-head"><div class="eyebrow">Odtwarzanie i zaufanie</div><h2>Muzyka jest nagrodą.<br>Nie może być zagadką.</h2><p class="dek">Słuchanie utworu jest centralną częścią rundy, ale obecny ekran QR pokazuje kod i prosi o jego dotknięcie, a synchronizacja może przejść w tryb lokalny.</p></div>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Projektuj skanowanie jako krok gry, nie test kodu QR</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Ekran „Internal QR scan” wyświetla kod utworu, a jego dotknięcie otwiera odtwarzacz. To nie odpowiada oczekiwaniu na skanowanie aparatem.</p><p><span class="mini-label">Propozycja</span>Rozróżnij działanie: „Skanuj kod” (kamera z jasnym kadrem i stanem uprawnień) oraz ewentualne „Odtwórz utwór” w tej samej grze. Przed startem potwierdź, że odtwarzanie jest gotowe; pokaż ekran ponowienia, gdy YouTube nie ruszy.</p><p class="accept"><strong>Sprawdź:</strong> odsetek rund, w których utwór startuje bez pomocy; czas do rozpoczęcia odsłuchu.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p1">P1</span><h3>Ustal jasne zasady prywatnego odsłuchu</h3></div><p><span class="mini-label">Propozycja</span>Jednozdaniowo komunikuj, kto ma słuchać, czy ekran może być widoczny dla innych i kiedy wrócić do planszy. Nie polegaj wyłącznie na blokadzie przycisków podczas uruchamiania filmu.</p><p class="accept"><strong>Sprawdź:</strong> gracz potrafi wyjaśnić, jak odsłuchać utwór bez ujawnienia odpowiedzi pozostałym.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority">P0</span><h3>Nie ukrywaj przejścia do trybu lokalnego</h3></div><p class="evidence"><span class="mini-label">Dziś</span>Po utracie połączenia aplikacja pokazuje tekst o trybie lokalnym lub ponownym połączeniu, choć może to oznaczać inną rozgrywkę niż u pozostałych osób.</p><p><span class="mini-label">Propozycja</span>Wyraźny baner „Utracono połączenie z pokojem” z działaniem „Połącz ponownie”, wskaźnikiem ostatniej synchronizacji i informacją, czy ruch został zapisany. Nie pozwalaj po cichu kontynuować jako lokalnej kopii wspólnego meczu.</p><p class="accept"><strong>Sprawdź:</strong> gracz wie, czy zmiana dotarła do pokoju, i umie wrócić do właściwej sesji.</p></article>
+    <article class="recommendation"><div class="rec-head"><span class="priority p1">P1</span><h3>Zamień wynik rundy w krótką, czytelną informację zwrotną</h3></div><p><span class="mini-label">Propozycja</span>Po odkryciu utworu zaznacz przewidywane miejsce i poprawną pozycję na osi. Obok podaj zdobyty/utracony zasób i powód. Zachowaj rezultat, zanim pokażesz przycisk „Następna runda”.</p><p class="accept"><strong>Sprawdź:</strong> po rundzie gracz potrafi powiedzieć, dlaczego wygrał kartę lub stracił żeton.</p></article>
+    <div class="callout"><strong>Dostępność i wykończenie</strong><p>Dodaj etykiety dostępności do ikon, nie koduj gotowości wyłącznie kolorem, sprawdź kontrast tekstu na ciemnym tle i cele dotykowe na telefonie. Wszystkie komunikaty, nazwy faz i błędy powinny mówić tym samym językiem; obecny interfejs miesza angielski z opisem technicznym.</p></div>
+    <div class="footer"><span>Odtwarzanie, sieć, informacja zwrotna</span><span class="page-no">05</span></div>
+  </section>
+
+  <section class="page">
+    <div class="topline"><strong>SCHLAGIER</strong><span>05 / PLAN I WALIDACJA</span></div>
+    <div class="section-head"><div class="eyebrow">Rekomendowany plan</div><h2>Najpierw jasność.<br>Potem polerowanie.</h2><p class="dek">Małe, mierzalne iteracje zmniejszą ryzyko przebudowy ekranu na podstawie samych założeń.</p></div>
+    <table class="table">
+      <thead><tr><th>Etap</th><th>Zakres</th><th>Oczekiwany efekt</th></tr></thead>
+      <tbody>
+        <tr><td>1 · Fundament</td><td>Rozdzielenie utworzenia i dołączenia; jednoznaczne stany połączenia i błędów; nazwy faz po polsku.</td><td>Gracze rozumieją, gdzie są i czy grają w tym samym pokoju.</td></tr>
+        <tr><td>2 · Kolejka</td><td>Panel „Teraz”, jedna główna akcja, żetony przy kosztownych decyzjach, czytelna oś czasu.</td><td>Mniej pomyłek i szybsze wykonanie ruchu.</td></tr>
+        <tr><td>3 · Muzyka</td><td>Spójny przepływ odtworzenia/skanowania, stany ponowienia, czytelny wynik rundy.</td><td>Mniej przerw technicznych; lepsze zrozumienie konsekwencji.</td></tr>
+        <tr><td>4 · Dopracowanie</td><td>Dostępność, cele dotykowe, skrócenie widoku oczekiwania, dopracowanie tekstów.</td><td>Komfort na różnych urządzeniach i przy dłuższej grze.</td></tr>
+      </tbody>
+    </table>
+    <h3 style="margin:7mm 0 4mm">Mierniki do pierwszych testów</h3>
+    <div class="measure">
+      <div><b>Wejście do pokoju</b>Czas dołączenia; błędny kod; prośby o pomoc.</div>
+      <div><b>Start rozgrywki</b>Odsetek osób, które rozumieją gotowość i rolę gospodarza.</div>
+      <div><b>Wykonanie kolejki</b>Czas do wyboru właściwej akcji; cofnięcia i pomyłki.</div>
+      <div><b>Odtwarzanie</b>Udane starty pierwszej próby; czas do odsłuchu; ponowienia.</div>
+      <div><b>Zasoby</b>Nieoczekiwane wydatki żetonów; znajomość kosztu przed kliknięciem.</div>
+      <div><b>Sieć</b>Powroty po utracie połączenia; błędne przekonanie o zapisaniu ruchu.</div>
+    </div>
+    <div class="closing"><p>Rekomendowany pierwszy prototyp: nowy ekran wejścia, lobby z wyraźnym zaproszeniem oraz jeden przebieg planszy z panelem „Twoja kolej”. Przetestować na 5–8 osobach grających w parach na dwóch telefonach.</p></div>
+    <p class="sources"><strong>Zakres i ograniczenia:</strong> materiał powstał na podstawie przeglądu lokalnych ekranów Flutter: wejścia do gry, lobby, planszy, obsługi QR i odtwarzacza oraz testu widgetowego. To audyt ekspercki i hipotezy projektowe, nie wynik wywiadów, analityki ani testów użyteczności. Przed wdrożeniem należy zweryfikować rzeczywisty przepływ aparatu/QR i odtwarzania na urządzeniach oraz skonsultować język z docelowymi graczami.</p>
+    <div class="footer"><span>Schlagier · propozycje UX do walidacji</span><span class="page-no">06</span></div>
+  </section>
+</body>
+</html>

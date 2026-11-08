@@ -2,12 +2,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:schlagier/src/core/services/app_services.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
-import 'package:schlagier/src/features/music/domain/music_parser.dart';
-import 'package:schlagier/src/features/music/presentation/music_player_screen.dart';
-import 'package:schlagier/src/features/music/presentation/qr_scanner_screen.dart';
 
 class GameBoardScreen extends StatefulWidget {
   const GameBoardScreen({
@@ -42,6 +40,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   String? _lastPresenceNotice;
   final List<String> _activityFeed = <String>[];
   String? _pendingPlaybackTrackId;
+  String? _playedTrackId;
   String? _guessFeedback;
 
   final TextEditingController _titleGuessController = TextEditingController();
@@ -55,6 +54,9 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   bool get _trackPlaybackPending =>
       room.currentTrack != null &&
       room.currentTrack!.id == _pendingPlaybackTrackId;
+
+  bool get _hasPlayedCurrentTrack =>
+      room.currentTrack != null && room.currentTrack!.id == _playedTrackId;
 
   bool get _challengeActionsBlocked =>
       _trackPlaybackPending || _connecting || _actionInFlight;
@@ -115,6 +117,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   }
 
   Future<void> _connectRealtime() async {
+    final AppServices services = AppServices.of(context);
     await _roomSubscription?.cancel();
     _roomSubscription = null;
     setState(() {
@@ -123,7 +126,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     });
 
     try {
-      final FirestoreRoomService service = FirestoreRoomService();
+      final FirestoreRoomService service = services.roomServiceFactory();
       final String uid = await service.ensureSignedIn();
       final String? packId = room.selectedPackId;
       if (packId == null) {
@@ -131,7 +134,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       }
       _drawPile
         ..clear()
-        ..addAll(await MusicCatalogService().loadTracks(packId));
+        ..addAll(await services.catalogServiceFactory().loadTracks(packId));
 
       // The player already joined via the lobby; re-saving the room here
       // would be rejected by rules for non-turn-holder members.
@@ -591,18 +594,15 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   Future<void> _openTrackPlayer(TrackCard card) async {
     setState(() {
       _pendingPlaybackTrackId = card.id;
+      _playedTrackId = card.id;
     });
 
-    final ParsedTrack parsed = MusicParser.parse(
-      card.effectiveQrCodeData ?? '',
-    );
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => parsed.provider == MusicProvider.youtube
-            ? MusicPlayerScreen(track: parsed)
-            : QrScannerScreen(track: card),
-      ),
-    );
+    final TrackPlayerBuilder playerBuilder = AppServices.of(
+      context,
+    ).trackPlayerBuilder;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => playerBuilder(card)));
     if (!mounted) {
       return;
     }
@@ -675,7 +675,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     final String artist = _artistGuessController.text;
     setState(() {
       _guessFeedback =
-          'Guess submitted. Waiting for other players to vote on it.';
+          'Guess submitted. Other players will vote after the card is revealed.';
     });
     if (_isRealtime) {
       unawaited(
@@ -774,18 +774,11 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   }
 
   void _revealRound() {
-    final String guessedTitle = _titleGuessController.text;
-    final String guessedArtist = _artistGuessController.text;
-
     if (_isRealtime) {
       unawaited(
         _runRemoteAction(
-          (FirestoreRoomService service, String uid) => service.revealRound(
-            roomCode: widget.roomCode,
-            actorId: uid,
-            guessedTitle: guessedTitle,
-            guessedArtist: guessedArtist,
-          ),
+          (FirestoreRoomService service, String uid) =>
+              service.revealRound(roomCode: widget.roomCode, actorId: uid),
         ),
       );
       _titleGuessController.clear();
@@ -793,12 +786,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       return;
     }
 
-    _applyLocalUpdate(
-      () => room.revealRound(
-        guessedTitle: guessedTitle,
-        guessedArtist: guessedArtist,
-      ),
-    );
+    _applyLocalUpdate(room.revealRound);
     _recordActivity('Round revealed.');
     _titleGuessController.clear();
     _artistGuessController.clear();
@@ -834,6 +822,8 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       challengerName: winningChallengerId == null
           ? null
           : before.players[winningChallengerId]?.name,
+      guessedTitle: before.guessedTitle,
+      guessedArtist: before.guessedArtist,
       timeline: timeline.toList(growable: false),
     );
   }
@@ -954,6 +944,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
                     status: room.status,
                     isMyTurn: _isMyTurn,
                     currentTrackLoaded: room.currentTrack != null,
+                    trackPlayed: _hasPlayedCurrentTrack,
                     challengeCount: room.placedTokens.length,
                     readyPlayersCount: room.readyPlayersCount,
                     trackPlaybackPending: trackLocked,
@@ -1073,25 +1064,30 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
                       'Waiting for ${room.activePlayer.name} to finish turn...',
                     ),
                   if (!_isMyTurn && room.status == GameStatus.challenging)
-                    _ChallengeHint(tokens: viewer.tokensCount),
+                    _ChallengeHint(
+                      tokens: viewer.tokensCount,
+                      hasResponded: room.hasRespondedToChallenge(
+                        _viewerPlayerId,
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   if (canGuess) ...<Widget>[
                     const Text(
-                      'Guess the title and artist for +1 token, or skip to move to challenges.',
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _titleGuessController,
-                      decoration: const InputDecoration(
-                        labelText: 'Title',
-                        border: OutlineInputBorder(),
-                      ),
+                      'Guess the artist and title for +1 token, or skip to move to challenges.',
                     ),
                     const SizedBox(height: 8),
                     TextField(
                       controller: _artistGuessController,
                       decoration: const InputDecoration(
                         labelText: 'Artist',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _titleGuessController,
+                      decoration: const InputDecoration(
+                        labelText: 'Title',
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -1115,7 +1111,16 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
                           Text('Title: ${room.guessedTitle ?? '-'}'),
                           Text('Artist: ${room.guessedArtist ?? '-'}'),
                           const SizedBox(height: 8),
-                          const Text('Vote whether it matches the track.'),
+                          const Text(
+                            'Vote whether the guess matches the revealed card.',
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Correct title: ${room.currentTrack?.title ?? '-'}',
+                          ),
+                          Text(
+                            'Correct artist: ${room.currentTrack?.artist ?? '-'}',
+                          ),
                         ],
                       ),
                     ),
@@ -1153,12 +1158,14 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
           room.currentTrack != null &&
           _isMyTurn &&
           !_trackPlaybackPending &&
+          _hasPlayedCurrentTrack &&
           !_connecting &&
           !_actionInFlight;
       final bool isActivePlacement = showPlacement && i == room.timeLocation;
       final bool canChallengeHere =
           showPlacement &&
           !_isMyTurn &&
+          !room.hasRespondedToChallenge(_viewerPlayerId) &&
           !_challengeActionsBlocked &&
           _viewer.tokensCount >= 1 &&
           openChallengeSlots.contains(i);
@@ -1194,6 +1201,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
 
       tape.add(
         Padding(
+          key: ValueKey<String>('slot-$i'),
           padding: const EdgeInsets.symmetric(horizontal: 4),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1424,6 +1432,7 @@ class _PhaseGuidePanel extends StatelessWidget {
     required this.status,
     required this.isMyTurn,
     required this.currentTrackLoaded,
+    required this.trackPlayed,
     required this.challengeCount,
     required this.readyPlayersCount,
     required this.trackPlaybackPending,
@@ -1432,6 +1441,7 @@ class _PhaseGuidePanel extends StatelessWidget {
   final GameStatus status;
   final bool isMyTurn;
   final bool currentTrackLoaded;
+  final bool trackPlayed;
   final int challengeCount;
   final int readyPlayersCount;
   final bool trackPlaybackPending;
@@ -1446,10 +1456,10 @@ class _PhaseGuidePanel extends StatelessWidget {
             : 'The active player placed the card and can now guess its title and artist.',
       ),
       GameStatus.guessReview => (
-        title: isMyTurn ? 'Guess under review' : 'Review the guess',
+        title: isMyTurn ? 'Guess under review' : 'Review the revealed card',
         body: isMyTurn
-            ? 'Other players must accept the close match before you receive a bonus token.'
-            : 'Accept only if the suggested title and artist match the track you heard.',
+            ? 'The card has been revealed. Other players must accept your guess before you receive a bonus token.'
+            : 'Compare the guess with the revealed card before you vote.',
       ),
       GameStatus.playing when !currentTrackLoaded => (
         title: 'Start the round',
@@ -1461,6 +1471,12 @@ class _PhaseGuidePanel extends StatelessWidget {
         title: 'Listen to the track first',
         body:
             'The player has opened for this round. Close it before placing the card on the timeline.',
+      ),
+      GameStatus.playing when currentTrackLoaded && !trackPlayed => (
+        title: 'Listen to the track first',
+        body: isMyTurn
+            ? 'Open the player and start the track before placing it on your timeline.'
+            : 'Wait for the active player to listen to the hidden track.',
       ),
       GameStatus.playing => (
         title: isMyTurn ? 'Place the hidden track' : 'Track is in play',
@@ -1514,6 +1530,8 @@ class _RoundOutcome {
     required this.correctIndex,
     required this.activePlayerName,
     required this.challengerName,
+    required this.guessedTitle,
+    required this.guessedArtist,
     required this.timeline,
   });
 
@@ -1522,6 +1540,8 @@ class _RoundOutcome {
   final int correctIndex;
   final String activePlayerName;
   final String? challengerName;
+  final String? guessedTitle;
+  final String? guessedArtist;
   final List<TrackCard> timeline;
 }
 
@@ -1601,6 +1621,14 @@ class _RoundOutcomeCard extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text('Year: ${outcome!.track.year}'),
+        if (outcome!.guessedTitle != null ||
+            outcome!.guessedArtist != null) ...<Widget>[
+          const SizedBox(height: 12),
+          Text('Player guess', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('Title: ${outcome!.guessedTitle ?? '-'}'),
+          Text('Artist: ${outcome!.guessedArtist ?? '-'}'),
+        ],
         const SizedBox(height: 10),
         Text(
           'Placed by ${outcome!.activePlayerName} at slot ${outcome!.guessedIndex}.',
@@ -1634,9 +1662,10 @@ class _RoundOutcomeCard extends StatelessWidget {
 }
 
 class _ChallengeHint extends StatelessWidget {
-  const _ChallengeHint({required this.tokens});
+  const _ChallengeHint({required this.tokens, required this.hasResponded});
 
   final int tokens;
+  final bool hasResponded;
 
   @override
   Widget build(BuildContext context) {
@@ -1648,9 +1677,12 @@ class _ChallengeHint extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        'The highlighted "Placed here" slot above is their guess. '
-        'Tap "Challenge here" on any other open slot in the timeline '
-        'to bet 1 token that the card belongs there instead. Tokens: $tokens',
+        hasResponded
+            ? 'You passed on this challenge. Other players may still challenge '
+                  'the placement.'
+            : 'The highlighted "Placed here" slot above is their guess. '
+                  'Tap "Challenge here" on any other open slot in the timeline '
+                  'to bet 1 token that the card belongs there instead. Tokens: $tokens',
       ),
     );
   }

@@ -153,12 +153,48 @@ test('allow active player to change critical round fields', async () => {
   await assertSucceeds(updateDoc(doc(db, ROOM_PATH), next));
 });
 
+test('allow active player to reveal card before guess review', async () => {
+  await seedRoom();
+  const db = testEnv.authenticatedContext('alice').firestore();
+  const next = clone(baseRoom);
+  next.status = 'guessReview';
+  next.guessedTitle = 'Song';
+  next.guessedArtist = 'Artist';
+
+  await assertSucceeds(updateDoc(doc(db, ROOM_PATH), next));
+});
+
 test('allow active player to set expiry when the game ends', async () => {
   await seedRoom();
   const db = testEnv.authenticatedContext('alice').firestore();
   const next = clone(baseRoom);
   next.status = 'gameOver';
   next.expiresAt = Timestamp.now();
+
+  await assertSucceeds(updateDoc(doc(db, ROOM_PATH), next));
+});
+
+test('allow non-active player to finalize an accepted guess', async () => {
+  const room = clone(baseRoom);
+  room.status = 'guessReview';
+  room.guessedTitle = 'Song';
+  room.guessedArtist = 'Artist';
+  room.challengeResponses.bob = false;
+  room.placedTokens = [];
+  await seedRoom(room);
+  const db = testEnv.authenticatedContext('bob').firestore();
+
+  const next = clone(room);
+  next.status = 'playing';
+  next.turnPlayerId = 'bob';
+  next.currentTrack = null;
+  next.timeLocation = null;
+  next.placedTokens = [];
+  next.challengeResponses = {};
+  next.guessedTitle = null;
+  next.guessedArtist = null;
+  next.guessApprovals = {};
+  next.players.alice.tokensCount = 3;
 
   await assertSucceeds(updateDoc(doc(db, ROOM_PATH), next));
 });

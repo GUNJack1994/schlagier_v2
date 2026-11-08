@@ -321,19 +321,12 @@ class FirestoreRoomService {
   Future<void> revealRound({
     required String roomCode,
     required String actorId,
-    String? guessedTitle,
-    String? guessedArtist,
   }) {
     return _mutateRoom(
       roomCode: roomCode,
       actorId: actorId,
       requiresTurnOwner: true,
-      mutate: (GameRoom room) {
-        room.revealRound(
-          guessedTitle: guessedTitle,
-          guessedArtist: guessedArtist,
-        );
-      },
+      mutate: (GameRoom room) => room.revealRound(),
     );
   }
 

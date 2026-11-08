@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:schlagier/src/core/services/app_services.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/src/features/game/presentation/game_board_screen.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
@@ -109,7 +110,9 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     });
 
     try {
-      final FirestoreRoomService service = FirestoreRoomService();
+      final FirestoreRoomService service = AppServices.of(
+        context,
+      ).roomServiceFactory();
       final String uid = await service.ensureSignedIn();
       await service.ensureRoomForPlayer(
         roomCode: widget.roomCode,
@@ -293,9 +296,9 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     });
 
     try {
-      final List<TrackCard> tracks = await MusicCatalogService().loadTracks(
-        packId,
-      );
+      final List<TrackCard> tracks = await AppServices.of(
+        context,
+      ).catalogServiceFactory().loadTracks(packId);
       final List<TrackCard> availableTracks = tracks
           .where((TrackCard track) => !room.usedTrackIds.contains(track.id))
           .toList(growable: false);
@@ -329,7 +332,10 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     final String? viewerId = _viewerId;
     if (viewerId == null || _actionInFlight) return;
     try {
-      final List<TrackPack> packs = await MusicCatalogService().loadPacks();
+      final CatalogServiceFactory catalog = AppServices.of(
+        context,
+      ).catalogServiceFactory;
+      final List<TrackPack> packs = await catalog().loadPacks();
       if (!mounted || packs.isEmpty) return;
       final TrackPack? selected = await showDialog<TrackPack>(
         context: context,
@@ -349,9 +355,7 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
         ),
       );
       if (selected == null || !mounted) return;
-      final List<TrackCard> tracks = await MusicCatalogService().loadTracks(
-        selected.id,
-      );
+      final List<TrackCard> tracks = await catalog().loadTracks(selected.id);
       await _service!.selectTrackPack(
         roomCode: widget.roomCode,
         actorId: viewerId,

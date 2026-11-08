@@ -30,9 +30,16 @@ void main() {
     expect(find.textContaining('Active timeline:'), findsOneWidget);
     expect(find.textContaining('Your tokens:'), findsOneWidget);
     expect(find.text('Match activity'), findsOneWidget);
-    expect(find.text('Place the hidden track'), findsOneWidget);
-    expect(find.text('Hidden track is loaded and ready for this round.'), findsOneWidget);
+    expect(find.text('Listen to the track first'), findsOneWidget);
+    expect(
+      find.text('Hidden track is loaded and ready for this round.'),
+      findsOneWidget,
+    );
 
+    await tester.tap(find.text('Play track'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.arrow_back_ios_new_rounded));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('+').first);
     await tester.tap(find.text('+').first);
     await tester.pumpAndSettle();
@@ -87,7 +94,7 @@ void main() {
     expect(find.text('Match activity'), findsOneWidget);
   });
 
-  testWidgets('Guess review shows only the submitted proposal', (
+  testWidgets('Guess review shows the proposal after the card is revealed', (
     WidgetTester tester,
   ) async {
     final GameRoom reviewRoom = GameRoom.demo();
@@ -100,10 +107,9 @@ void main() {
       ),
     );
     reviewRoom.choosePlacementForActivePlayer(1);
-    reviewRoom.submitGuess(
-      title: 'Player Proposal',
-      artist: 'Player Artist',
-    );
+    reviewRoom.submitGuess(title: 'Player Proposal', artist: 'Player Artist');
+    reviewRoom.passChallenge(playerId: 'bob');
+    reviewRoom.revealRound();
 
     await tester.pumpWidget(
       MaterialApp(
@@ -119,7 +125,7 @@ void main() {
     expect(find.text('Alice submitted this guess:'), findsOneWidget);
     expect(find.text('Title: Player Proposal'), findsOneWidget);
     expect(find.text('Artist: Player Artist'), findsOneWidget);
-    expect(find.text('Hidden Original Title'), findsNothing);
-    expect(find.text('Hidden Original Artist'), findsNothing);
+    expect(find.text('Correct title: Hidden Original Title'), findsOneWidget);
+    expect(find.text('Correct artist: Hidden Original Artist'), findsOneWidget);
   });
 }

@@ -182,7 +182,7 @@ service cloud.firestore {
           && request.resource.data.status in ['guessReview', 'challenging', 'playing', 'gameOver']
       ) || (
         resource.data.status == 'challenging'
-          && request.resource.data.status in ['challenging', 'playing', 'roundSummary', 'gameOver']
+          && request.resource.data.status in ['challenging', 'guessReview', 'playing', 'roundSummary', 'gameOver']
       ) || (
         resource.data.status == 'roundSummary'
           && request.resource.data.status in ['roundSummary', 'playing', 'gameOver']
@@ -285,11 +285,40 @@ service cloud.firestore {
       return isMember(resource.data)
         && request.auth.uid != resource.data.turnPlayerId
         && resource.data.status == 'guessReview'
-        && request.resource.data.status in ['guessReview', 'challenging']
+        && request.resource.data.status in ['guessReview', 'playing']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'players', 'guessedTitle', 'guessedArtist', 'guessApprovals'
+          'status', 'turnPlayerId', 'currentTrack', 'timeLocation',
+          'placedTokens', 'challengeResponses', 'players', 'guessedTitle',
+          'guessedArtist', 'guessApprovals'
         ])
-        && approvalsDiff.addedKeys().hasOnly([request.auth.uid]);
+        && (
+          (
+            request.resource.data.status == 'guessReview'
+            && approvalsDiff.addedKeys().hasOnly([request.auth.uid])
+          )
+          || (
+            request.resource.data.status == 'playing'
+            && request.resource.data.currentTrack == null
+            && request.resource.data.timeLocation == null
+            && request.resource.data.placedTokens.size() == 0
+            && request.resource.data.challengeResponses.size() == 0
+            && request.resource.data.guessedTitle == null
+            && request.resource.data.guessedArtist == null
+            && request.resource.data.guessApprovals.size() == 0
+            && request.resource.data.turnPlayerId != resource.data.turnPlayerId
+            && request.resource.data.players.diff(resource.data.players)
+                .changedKeys().hasOnly([resource.data.turnPlayerId])
+            && request.resource.data.players[resource.data.turnPlayerId]
+                .diff(resource.data.players[resource.data.turnPlayerId])
+                .changedKeys().hasOnly(['tokensCount'])
+            && request.resource.data.players[resource.data.turnPlayerId]
+                .tokensCount >= resource.data.players[resource.data.turnPlayerId]
+                .tokensCount
+            && request.resource.data.players[resource.data.turnPlayerId]
+                .tokensCount <= resource.data.players[resource.data.turnPlayerId]
+                .tokensCount + 1
+          )
+        );
     }
 
     function isValidSelfJoinUpdate() {

@@ -257,8 +257,8 @@ class GameRoom {
 
     guessedTitle = title.trim();
     guessedArtist = artist.trim();
-    // The guess is never auto-verified; other players always vote on it.
-    status = GameStatus.guessReview;
+    // The guess is reviewed after the correct card is revealed.
+    status = GameStatus.challenging;
   }
 
   void reviewGuess({required String playerId, required bool accepted}) {
@@ -275,8 +275,8 @@ class GameRoom {
     if (guessApprovals.values.every((bool approved) => approved)) {
       _addTokens(activePlayer, 1);
     }
-    _clearGuess();
-    status = GameStatus.challenging;
+    _clearRoundData();
+    _checkGameOverOrAdvanceTurn();
   }
 
   void selectTrackPack({
@@ -388,6 +388,9 @@ class GameRoom {
     if (playerId == turnPlayerId) {
       throw StateError('Active player cannot challenge their own card.');
     }
+    if (hasRespondedToChallenge(playerId)) {
+      throw StateError('This player has already answered the challenge.');
+    }
 
     final PlayerState? challenger = players[playerId];
     if (challenger == null) {
@@ -421,12 +424,11 @@ class GameRoom {
     challengeResponses[playerId] = false;
   }
 
-  void revealRound({String? guessedTitle, String? guessedArtist}) {
+  void revealRound() {
     if (!canReveal || currentTrack == null || timeLocation == null) {
       throw StateError('Round cannot be revealed yet.');
     }
 
-    status = GameStatus.roundSummary;
     final TrackCard track = currentTrack!;
     final PlayerState active = activePlayer;
     final List<TrackCard> originalTimeline = List<TrackCard>.of(
@@ -462,6 +464,11 @@ class GameRoom {
         }
         break;
       }
+    }
+
+    if (guessedTitle != null && guessedArtist != null) {
+      status = GameStatus.guessReview;
+      return;
     }
 
     _clearRoundData();
@@ -624,6 +631,7 @@ class GameRoom {
     currentTrack = null;
     timeLocation = null;
     placedTokens.clear();
+    challengeResponses.clear();
     _clearGuess();
   }
 
