@@ -152,20 +152,22 @@ class FirestoreRoomService {
 
         final GameRoom room = GameRoom.fromMap(roomCode, snapshot.data()!);
         if (!room.players.containsKey(playerId)) {
-          room.players[playerId] = PlayerState(
+          final PlayerState joined = PlayerState(
             id: playerId,
             name: playerName,
             timeline: <TrackCard>[],
-            tokensCount: 2,
+            tokensCount: room.rules.startingTokens,
             isReady: false,
           );
+          room.initializeJoiningPlayer(joined);
+          room.players[playerId] = joined;
         }
         if (room.players.length == 1) {
           room.hostPlayerId = playerId;
           room.turnPlayerId = playerId;
         }
 
-        tx.set(ref, room.toMap());
+        tx.set(ref, _roomDataForWrite(room, snapshot.data()!));
       });
     } on FirebaseException catch (error) {
       throw RoomActionException(
@@ -210,8 +212,60 @@ class FirestoreRoomService {
       actorId: actorId,
       requiresTurnOwner: true,
       mutate: (GameRoom room) => room.startRound(track),
+      startingMatch: true,
     );
   }
+
+  Future<void> updateRules({
+    required String roomCode,
+    required String actorId,
+    required GameRulesConfig rules,
+  }) => _mutateRoom(
+    roomCode: roomCode,
+    actorId: actorId,
+    requiresTurnOwner: false,
+    changingRules: true,
+    mutate: (GameRoom room) {
+      if (room.hostPlayerId != actorId) {
+        throw RoomActionException(message: 'Only the host can change rules.');
+      }
+      room.updateRules(rules);
+    },
+  );
+
+  Future<void> buyPowerUp({
+    required String roomCode,
+    required String actorId,
+  }) => _mutateRoom(
+    roomCode: roomCode,
+    actorId: actorId,
+    requiresTurnOwner: false,
+    mutate: (GameRoom room) => room.buyPowerUp(actorId),
+  );
+
+  Future<void> usePowerUp({
+    required String roomCode,
+    required String actorId,
+    required PowerUpType type,
+    required String? expectedTrackId,
+    TrackCard? replacement,
+    String? partnerId,
+  }) => _mutateRoom(
+    roomCode: roomCode,
+    actorId: actorId,
+    requiresTurnOwner: false,
+    mutate: (GameRoom room) {
+      if (room.currentTrack?.id != expectedTrackId) {
+        throw RoomActionException(message: 'The current track has changed.');
+      }
+      room.usePowerUp(
+        playerId: actorId,
+        type: type,
+        replacement: replacement,
+        partnerId: partnerId,
+      );
+    },
+  );
 
   Future<void> submitGuess({
     required String roomCode,
@@ -369,7 +423,7 @@ class FirestoreRoomService {
         }
 
         room.leavePlayer(actorId);
-        tx.set(ref, room.toMap());
+        tx.set(ref, _roomDataForWrite(room, snapshot.data()!));
       });
     });
   }
@@ -379,6 +433,8 @@ class FirestoreRoomService {
     required String actorId,
     required bool requiresTurnOwner,
     required void Function(GameRoom room) mutate,
+    bool startingMatch = false,
+    bool changingRules = false,
   }) async {
     final DocumentReference<Map<String, dynamic>> ref = _firestore
         .collection(_collection)
@@ -404,9 +460,39 @@ class FirestoreRoomService {
         }
 
         mutate(room);
-        tx.set(ref, room.toMap());
+        final Map<String, dynamic> data = _roomDataForWrite(
+          room,
+          snapshot.data()!,
+          changingRules: changingRules,
+        );
+        if (startingMatch) {
+          data['matchStarted'] = true;
+        }
+        tx.set(ref, data);
       });
     });
+  }
+
+  Map<String, dynamic> _roomDataForWrite(
+    GameRoom room,
+    Map<String, dynamic> previous, {
+    bool changingRules = false,
+  }) {
+    final Map<String, dynamic> data = room.toMap();
+    if (!changingRules) {
+      if (previous.containsKey('rules')) {
+        data['rules'] = previous['rules'];
+      } else {
+        data.remove('rules');
+      }
+    }
+    if (!previous.containsKey('matchStarted')) {
+      data.remove('matchStarted');
+    }
+    if (previous.containsKey('turnStartedAt')) {
+      data['turnStartedAt'] = previous['turnStartedAt'];
+    }
+    return data;
   }
 
   Future<void> _runTransaction(Future<void> Function() action) async {

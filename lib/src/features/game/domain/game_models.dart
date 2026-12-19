@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 enum GameStatus {
@@ -7,6 +9,84 @@ enum GameStatus {
   challenging,
   roundSummary,
   gameOver,
+}
+
+enum PowerUpType {
+  bis,
+  forcedTrackSwap,
+  vinylShield,
+  goldenDecade,
+  amnesty,
+  micSteal,
+  antiqueSale,
+  duet,
+}
+
+class GameRulesConfig {
+  const GameRulesConfig({
+    this.cardsToWin = 10,
+    this.startingTokens = 2,
+    this.useMidTrack40sClip = false,
+    this.enableTitleArtistGuess = true,
+    this.allowChallengeWithoutTokens = false,
+    this.enablePowerUps = false,
+    this.startingPowerUps = 1,
+  });
+
+  final int cardsToWin;
+  final int startingTokens;
+  final bool useMidTrack40sClip;
+  final bool enableTitleArtistGuess;
+  final bool allowChallengeWithoutTokens;
+  final bool enablePowerUps;
+  final int startingPowerUps;
+
+  GameRulesConfig copyWith({
+    int? cardsToWin,
+    int? startingTokens,
+    bool? useMidTrack40sClip,
+    bool? enableTitleArtistGuess,
+    bool? allowChallengeWithoutTokens,
+    bool? enablePowerUps,
+    int? startingPowerUps,
+  }) => GameRulesConfig(
+    cardsToWin: cardsToWin ?? this.cardsToWin,
+    startingTokens: startingTokens ?? this.startingTokens,
+    useMidTrack40sClip: useMidTrack40sClip ?? this.useMidTrack40sClip,
+    enableTitleArtistGuess:
+        enableTitleArtistGuess ?? this.enableTitleArtistGuess,
+    allowChallengeWithoutTokens:
+        allowChallengeWithoutTokens ?? this.allowChallengeWithoutTokens,
+    enablePowerUps: enablePowerUps ?? this.enablePowerUps,
+    startingPowerUps: startingPowerUps ?? this.startingPowerUps,
+  );
+
+  Map<String, dynamic> toMap() => <String, dynamic>{
+    'cardsToWin': cardsToWin,
+    'startingTokens': startingTokens,
+    'useMidTrack40sClip': useMidTrack40sClip,
+    'enableTitleArtistGuess': enableTitleArtistGuess,
+    'allowChallengeWithoutTokens': allowChallengeWithoutTokens,
+    'enablePowerUps': enablePowerUps,
+    'startingPowerUps': startingPowerUps,
+  };
+
+  factory GameRulesConfig.fromMap(Map<String, dynamic> map) => GameRulesConfig(
+    cardsToWin: map['cardsToWin'] as int? ?? 10,
+    startingTokens: map['startingTokens'] as int? ?? 2,
+    useMidTrack40sClip: map['useMidTrack40sClip'] as bool? ?? false,
+    enableTitleArtistGuess: map['enableTitleArtistGuess'] as bool? ?? true,
+    allowChallengeWithoutTokens:
+        map['allowChallengeWithoutTokens'] as bool? ?? false,
+    enablePowerUps: map['enablePowerUps'] as bool? ?? false,
+    startingPowerUps: map['startingPowerUps'] as int? ?? 1,
+  );
+
+  bool get isValid =>
+      <int>{5, 7, 10, 15}.contains(cardsToWin) &&
+      <int>{0, 2, 3, 5}.contains(startingTokens) &&
+      startingPowerUps >= 0 &&
+      startingPowerUps <= 3;
 }
 
 class TrackCard {
@@ -88,13 +168,19 @@ class PlayerState {
     required this.timeline,
     this.tokensCount = 2,
     this.isReady = false,
-  });
+    List<PowerUpType>? powerUps,
+    this.fifthCardBonusAwarded = false,
+    this.powerUpsInitialized = false,
+  }) : powerUps = powerUps ?? <PowerUpType>[];
 
   final String id;
   final String name;
   final List<TrackCard> timeline;
   int tokensCount;
   bool isReady;
+  final List<PowerUpType> powerUps;
+  bool fifthCardBonusAwarded;
+  bool powerUpsInitialized;
 
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
@@ -103,6 +189,8 @@ class PlayerState {
       'tokensCount': tokensCount,
       'isReady': isReady,
       'timeline': timeline.map((TrackCard card) => card.toMap()).toList(),
+      if (powerUpsInitialized) 'powerUps': powerUps.map((p) => p.name).toList(),
+      if (powerUpsInitialized) 'fifthCardBonusAwarded': fifthCardBonusAwarded,
     };
   }
 
@@ -116,6 +204,11 @@ class PlayerState {
           .cast<Map<String, dynamic>>()
           .map(TrackCard.fromMap)
           .toList(),
+      powerUps: (map['powerUps'] as List<dynamic>? ?? <dynamic>[])
+          .map((dynamic value) => PowerUpType.values.byName(value as String))
+          .toList(),
+      fifthCardBonusAwarded: map['fifthCardBonusAwarded'] as bool? ?? false,
+      powerUpsInitialized: map.containsKey('powerUps'),
     );
   }
 }
@@ -138,10 +231,21 @@ class GameRoom {
     this.guessedArtist,
     Map<String, bool>? guessApprovals,
     this.expiresAt,
+    this.rules = const GameRulesConfig(),
+    this.matchStarted = false,
+    this.vinylShieldActive = false,
+    this.goldenDecadeActive = false,
+    this.amnestyActive = false,
+    this.antiqueSaleActive = false,
+    this.duetPartnerId,
+    this.clipExtraSeconds = 0,
+    Set<String>? micStealPlayers,
+    this.returnTrackToPool = false,
   }) : hostPlayerId = hostPlayerId ?? turnPlayerId,
        placedTokens = placedTokens ?? <PlacedToken>[],
        challengeResponses = challengeResponses ?? <String, bool>{},
        guessApprovals = guessApprovals ?? <String, bool>{},
+       micStealPlayers = micStealPlayers ?? <String>{},
        usedTrackIds = <String>{
          ...?usedTrackIds,
          ...players.values.expand(
@@ -167,6 +271,154 @@ class GameRoom {
   String? guessedArtist;
   final Map<String, bool> guessApprovals;
   Timestamp? expiresAt;
+  GameRulesConfig rules;
+  bool matchStarted;
+  bool vinylShieldActive;
+  bool goldenDecadeActive;
+  bool amnestyActive;
+  bool antiqueSaleActive;
+  String? duetPartnerId;
+  int clipExtraSeconds;
+  final Set<String> micStealPlayers;
+  bool returnTrackToPool;
+  static final Random _powerUpRandom = Random.secure();
+
+  PowerUpType _randomPowerUp() =>
+      PowerUpType.values[_powerUpRandom.nextInt(PowerUpType.values.length)];
+
+  void _initializePowerUps(PlayerState player) {
+    if (!rules.enablePowerUps || player.powerUpsInitialized) return;
+    player.powerUpsInitialized = true;
+    player.powerUps.addAll(
+      List<PowerUpType>.generate(
+        rules.startingPowerUps,
+        (_) => _randomPowerUp(),
+      ),
+    );
+    if (player.timeline.length >= 5) {
+      player.fifthCardBonusAwarded = true;
+    }
+  }
+
+  void initializeJoiningPlayer(PlayerState player) {
+    if (matchStarted) _initializePowerUps(player);
+  }
+
+  void buyPowerUp(String playerId) {
+    final PlayerState? player = players[playerId];
+    if (!rules.enablePowerUps ||
+        !matchStarted ||
+        player == null ||
+        player.tokensCount < 2 ||
+        status == GameStatus.gameOver) {
+      throw StateError('Cannot buy a power-up.');
+    }
+    player.tokensCount -= 2;
+    player.powerUps.add(_randomPowerUp());
+  }
+
+  void usePowerUp({
+    required String playerId,
+    required PowerUpType type,
+    TrackCard? replacement,
+    String? partnerId,
+  }) {
+    final PlayerState? player = players[playerId];
+    if (!rules.enablePowerUps ||
+        !matchStarted ||
+        player == null ||
+        !player.powerUps.contains(type)) {
+      throw StateError('Power-up is unavailable.');
+    }
+    final bool active = playerId == turnPlayerId;
+    final bool beforePlacement =
+        status == GameStatus.playing && currentTrack != null;
+    switch (type) {
+      case PowerUpType.bis:
+        if (!active || !beforePlacement || !rules.useMidTrack40sClip) {
+          throw StateError('Bis requires an active clip.');
+        }
+        clipExtraSeconds += 20;
+      case PowerUpType.forcedTrackSwap:
+        if (active || !beforePlacement || replacement == null) {
+          throw StateError('Cannot force a track change now.');
+        }
+        _reserveTrack(replacement);
+        currentTrack = replacement;
+        clipExtraSeconds = 0;
+      case PowerUpType.vinylShield:
+        if (!active || !beforePlacement || vinylShieldActive) {
+          throw StateError('Cannot use the shield now.');
+        }
+        vinylShieldActive = true;
+      case PowerUpType.goldenDecade:
+        if (!active ||
+            !beforePlacement ||
+            goldenDecadeActive ||
+            activePlayer.timeline.isEmpty) {
+          throw StateError('Cannot use the hint now.');
+        }
+        goldenDecadeActive = true;
+      case PowerUpType.amnesty:
+        if (!active || !beforePlacement || amnestyActive) {
+          throw StateError('Cannot use amnesty now.');
+        }
+        amnestyActive = true;
+      case PowerUpType.micSteal:
+        if (active ||
+            status != GameStatus.challenging ||
+            vinylShieldActive ||
+            hasRespondedToChallenge(playerId) ||
+            micStealPlayers.contains(playerId)) {
+          throw StateError('Cannot use microphone steal now.');
+        }
+        micStealPlayers.add(playerId);
+      case PowerUpType.antiqueSale:
+        if (!active ||
+            status != GameStatus.playing ||
+            currentTrack != null ||
+            antiqueSaleActive) {
+          throw StateError('Cannot use the sale now.');
+        }
+        antiqueSaleActive = true;
+      case PowerUpType.duet:
+        if (!active ||
+            !beforePlacement ||
+            duetPartnerId != null ||
+            partnerId == null ||
+            partnerId == playerId ||
+            !players.containsKey(partnerId)) {
+          throw StateError('Cannot use duet without another player.');
+        }
+        duetPartnerId = partnerId;
+    }
+    player.powerUps.remove(type);
+  }
+
+  int? get goldenDecadeSplitIndex =>
+      !goldenDecadeActive ||
+          currentTrack == null ||
+          activePlayer.timeline.isEmpty
+      ? null
+      : activePlayer.timeline.length ~/ 2;
+
+  bool get goldenDecadeIsBeforeSplit {
+    final int split = goldenDecadeSplitIndex!;
+    return currentTrack!.year <= activePlayer.timeline[split].year;
+  }
+
+  void updateRules(GameRulesConfig config) {
+    if (matchStarted || currentTrack != null || status != GameStatus.playing) {
+      throw StateError('Rules cannot be changed after the match starts.');
+    }
+    if (!config.isValid) {
+      throw ArgumentError('Invalid match settings.');
+    }
+    rules = config;
+    for (final PlayerState player in players.values) {
+      player.tokensCount = config.startingTokens;
+    }
+  }
 
   PlayerState get activePlayer {
     final PlayerState? player = players[turnPlayerId];
@@ -190,9 +442,10 @@ class GameRoom {
   bool get canReveal =>
       status == GameStatus.challenging &&
       timeLocation != null &&
-      players.keys
-          .where((String id) => id != turnPlayerId)
-          .every(challengeResponses.containsKey);
+      (vinylShieldActive ||
+          players.keys
+              .where((String id) => id != turnPlayerId)
+              .every(challengeResponses.containsKey));
 
   bool get hasGuessApproval => players.keys
       .where((String id) => id != turnPlayerId)
@@ -213,6 +466,8 @@ class GameRoom {
     players.remove(playerId);
     placedTokens.removeWhere((PlacedToken token) => token.playerId == playerId);
     challengeResponses.remove(playerId);
+    micStealPlayers.remove(playerId);
+    if (duetPartnerId == playerId) duetPartnerId = null;
 
     if (leavingActivePlayer) {
       turnPlayerId = remainingOrder.isEmpty ? playerId : remainingOrder.first;
@@ -232,6 +487,12 @@ class GameRoom {
     }
 
     _reserveTrack(track);
+    if (!matchStarted && rules.enablePowerUps) {
+      for (final PlayerState player in players.values) {
+        _initializePowerUps(player);
+      }
+    }
+    matchStarted = true;
     currentTrack = track;
     timeLocation = null;
     placedTokens.clear();
@@ -251,7 +512,8 @@ class GameRoom {
     if (status != GameStatus.guessing || timeLocation == null) {
       throw StateError('A guess can only be submitted after placement.');
     }
-    if (title.trim().isEmpty || artist.trim().isEmpty) {
+    if ((!amnestyActive && (title.trim().isEmpty || artist.trim().isEmpty)) ||
+        (title.trim().isEmpty && artist.trim().isEmpty)) {
       throw StateError('Enter both title and artist, or skip the guess.');
     }
 
@@ -326,6 +588,7 @@ class GameRoom {
     _reserveTrack(replacement);
     player.tokensCount -= 1;
     currentTrack = replacement;
+    clipExtraSeconds = 0;
   }
 
   void buyCardWithoutGuess({required TrackCard boughtCard}) {
@@ -334,12 +597,13 @@ class GameRoom {
     }
 
     final PlayerState player = activePlayer;
-    if (player.tokensCount < 3) {
+    final int cost = antiqueSaleActive ? 2 : 3;
+    if (player.tokensCount < cost) {
       throw StateError('Not enough tokens to buy a card.');
     }
 
     _reserveTrack(boughtCard);
-    player.tokensCount -= 3;
+    player.tokensCount -= cost;
     _insertTrackSorted(player, boughtCard);
 
     _clearRoundData();
@@ -358,8 +622,9 @@ class GameRoom {
 
     timeLocation = index;
     challengeResponses.clear();
-    // Placement is followed by the guessing phase, then challenges.
-    status = GameStatus.guessing;
+    status = rules.enableTitleArtistGuess
+        ? GameStatus.guessing
+        : GameStatus.challenging;
   }
 
   List<int> challengeSlots() {
@@ -380,6 +645,7 @@ class GameRoom {
     required int targetIndex,
   }) {
     if (status != GameStatus.challenging ||
+        vinylShieldActive ||
         currentTrack == null ||
         timeLocation == null) {
       throw StateError('Challenges can only be placed in challenging state.');
@@ -397,7 +663,7 @@ class GameRoom {
       throw StateError('Unknown challenger: $playerId');
     }
 
-    if (challenger.tokensCount < 1) {
+    if (challenger.tokensCount < 1 && !rules.allowChallengeWithoutTokens) {
       throw StateError('Not enough tokens for challenge.');
     }
 
@@ -405,7 +671,7 @@ class GameRoom {
       throw StateError('Selected challenge slot is unavailable.');
     }
 
-    challenger.tokensCount -= 1;
+    if (challenger.tokensCount > 0) challenger.tokensCount -= 1;
     placedTokens.add(PlacedToken(playerId: playerId, targetIndex: targetIndex));
     challengeResponses[playerId] = true;
   }
@@ -444,8 +710,13 @@ class GameRoom {
       track.year,
     );
 
+    if (!activeWasCorrect && goldenDecadeActive && active.tokensCount > 0) {
+      active.tokensCount -= 1;
+    }
     if (activeWasCorrect) {
       _insertTrackAt(active, track, correctIndex);
+      final PlayerState? partner = players[duetPartnerId];
+      if (partner != null) _addTokens(partner, 1);
     } else {
       // The active player misplaced the card; the first challenger who bet
       // on a slot that would have been correct wins the card instead.
@@ -461,8 +732,18 @@ class GameRoom {
         final PlayerState? challenger = players[token.playerId];
         if (challenger != null) {
           _insertTrackSorted(challenger, track);
+          if (micStealPlayers.contains(challenger.id)) {
+            _addTokens(challenger, 1);
+          }
         }
         break;
+      }
+      if (amnestyActive &&
+          !players.values.any(
+            (PlayerState p) =>
+                p.timeline.any((TrackCard c) => c.id == track.id),
+          )) {
+        returnTrackToPool = true;
       }
     }
 
@@ -493,6 +774,19 @@ class GameRoom {
       'selectedPackId': selectedPackId,
       'selectedPackName': selectedPackName,
       'expiresAt': expiresAt,
+      'rules': rules.toMap(),
+      'matchStarted': matchStarted,
+      if (rules.enablePowerUps && matchStarted)
+        'powerUpRound': <String, dynamic>{
+          'vinylShieldActive': vinylShieldActive,
+          'goldenDecadeActive': goldenDecadeActive,
+          'amnestyActive': amnestyActive,
+          'antiqueSaleActive': antiqueSaleActive,
+          'duetPartnerId': duetPartnerId,
+          'clipExtraSeconds': clipExtraSeconds,
+          'micStealPlayers': micStealPlayers.toList()..sort(),
+          'returnTrackToPool': returnTrackToPool,
+        },
       'players': players.map(
         (String id, PlayerState player) =>
             MapEntry<String, dynamic>(id, player.toMap()),
@@ -501,6 +795,9 @@ class GameRoom {
   }
 
   factory GameRoom.fromMap(String roomCode, Map<String, dynamic> map) {
+    final Map<String, dynamic> effects =
+        (map['powerUpRound'] as Map<dynamic, dynamic>? ?? <dynamic, dynamic>{})
+            .cast<String, dynamic>();
     final Map<String, dynamic> playersMap =
         (map['players'] as Map<String, dynamic>? ?? <String, dynamic>{});
 
@@ -562,6 +859,25 @@ class GameRoom {
       selectedPackId: map['selectedPackId'] as String?,
       selectedPackName: map['selectedPackName'] as String?,
       expiresAt: map['expiresAt'] as Timestamp?,
+      rules: map['rules'] == null
+          ? const GameRulesConfig()
+          : GameRulesConfig.fromMap(
+              (map['rules'] as Map<dynamic, dynamic>).cast<String, dynamic>(),
+            ),
+      matchStarted:
+          map['matchStarted'] as bool? ??
+          (map['currentTrack'] != null || map['status'] != 'playing'),
+      vinylShieldActive: effects['vinylShieldActive'] as bool? ?? false,
+      goldenDecadeActive: effects['goldenDecadeActive'] as bool? ?? false,
+      amnestyActive: effects['amnestyActive'] as bool? ?? false,
+      antiqueSaleActive: effects['antiqueSaleActive'] as bool? ?? false,
+      duetPartnerId: effects['duetPartnerId'] as String?,
+      clipExtraSeconds: effects['clipExtraSeconds'] as int? ?? 0,
+      micStealPlayers:
+          (effects['micStealPlayers'] as List<dynamic>? ?? <dynamic>[])
+              .cast<String>()
+              .toSet(),
+      returnTrackToPool: effects['returnTrackToPool'] as bool? ?? false,
     );
   }
 
@@ -606,7 +922,7 @@ class GameRoom {
 
   void _checkGameOverOrAdvanceTurn() {
     final bool hasWinner = players.values.any(
-      (PlayerState player) => player.timeline.length >= 10,
+      (PlayerState player) => player.timeline.length >= rules.cardsToWin,
     );
     if (hasWinner) {
       status = GameStatus.gameOver;
@@ -628,11 +944,22 @@ class GameRoom {
   }
 
   void _clearRoundData() {
+    if (returnTrackToPool && currentTrack != null) {
+      usedTrackIds.remove(currentTrack!.id);
+    }
     currentTrack = null;
     timeLocation = null;
     placedTokens.clear();
     challengeResponses.clear();
     _clearGuess();
+    vinylShieldActive = false;
+    goldenDecadeActive = false;
+    amnestyActive = false;
+    antiqueSaleActive = false;
+    duetPartnerId = null;
+    clipExtraSeconds = 0;
+    micStealPlayers.clear();
+    returnTrackToPool = false;
   }
 
   void _clearGuess() {
@@ -670,11 +997,17 @@ class GameRoom {
     return fitsBefore && fitsAfter;
   }
 
-  static void _insertTrackAt(PlayerState player, TrackCard track, int index) {
+  void _insertTrackAt(PlayerState player, TrackCard track, int index) {
     player.timeline.insert(index, track);
+    if (rules.enablePowerUps &&
+        player.timeline.length == 5 &&
+        !player.fifthCardBonusAwarded) {
+      player.fifthCardBonusAwarded = true;
+      player.powerUps.add(_randomPowerUp());
+    }
   }
 
-  static void _insertTrackSorted(PlayerState player, TrackCard track) {
+  void _insertTrackSorted(PlayerState player, TrackCard track) {
     final int index = _calculateInsertionIndex(player.timeline, track.year);
     _insertTrackAt(player, track, index);
   }

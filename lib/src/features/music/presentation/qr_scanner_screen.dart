@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 import 'package:schlagier/src/features/music/domain/music_parser.dart';
 import 'package:schlagier/src/features/music/presentation/music_player_screen.dart';
 
 class QrScannerScreen extends StatefulWidget {
-  const QrScannerScreen({super.key, required this.track});
+  const QrScannerScreen({
+    super.key,
+    required this.track,
+    this.useMidTrack40sClip = false,
+    this.clipExtraSeconds = 0,
+  });
 
   final TrackCard track;
+  final bool useMidTrack40sClip;
+  final int clipExtraSeconds;
 
   @override
   State<QrScannerScreen> createState() => _QrScannerScreenState();
@@ -51,7 +59,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       final ParsedTrack parsed = MusicParser.parse(payload);
 
       if (parsed.provider != MusicProvider.youtube || parsed.id.isEmpty) {
-        _showErrorSnackbar('Invalid track QR payload.');
+        _showErrorSnackbar(tr(context, 'Invalid track QR payload.'));
         return;
       }
 
@@ -62,12 +70,17 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
-          builder: (BuildContext context) => MusicPlayerScreen(track: parsed),
+          builder: (BuildContext context) => MusicPlayerScreen(
+            track: parsed,
+            useMidTrack40sClip: widget.useMidTrack40sClip,
+            clipExtraSeconds: widget.clipExtraSeconds,
+          ),
         ),
       );
     } catch (error) {
       debugPrint('Internal scan error: $error');
-      _showErrorSnackbar('Could not open player.');
+      if (!mounted) return;
+      _showErrorSnackbar(tr(context, 'Could not open player.'));
     } finally {
       if (mounted) {
         setState(() {
@@ -102,8 +115,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
-                const Text(
-                  'Internal QR scan',
+                Text(
+                  tr(context, 'Internal QR scan'),
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 20,
@@ -111,8 +124,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Tap the QR code to open player',
+                Text(
+                  tr(context, 'Tap the QR code to open player'),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.white70),
                 ),
@@ -136,12 +149,12 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                         ],
                       ),
                       child: qrPayload.isEmpty
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 210,
                               height: 210,
                               child: Center(
                                 child: Text(
-                                  'No QR data',
+                                  tr(context, 'No QR data'),
                                   style: TextStyle(color: Colors.black54),
                                 ),
                               ),

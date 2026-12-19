@@ -2,6 +2,316 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:schlagier/main.dart';
 
 void main() {
+  group('Power-ups', () {
+    const TrackCard track = TrackCard(
+      id: 'power-track',
+      year: 2010,
+      title: 'Track',
+      artist: 'Artist',
+    );
+    GameRoom started({bool clip = false}) {
+      final GameRoom room = GameRoom.demo();
+      room.updateRules(
+        GameRulesConfig(
+          enablePowerUps: true,
+          startingPowerUps: 0,
+          useMidTrack40sClip: clip,
+          enableTitleArtistGuess: false,
+        ),
+      );
+      room.startRound(track);
+      return room;
+    }
+
+    test(
+      'initial inventory, fifth-card bonus and shop survive serialization',
+      () {
+        final GameRoom room = GameRoom.demo();
+        room.updateRules(
+          const GameRulesConfig(
+            enablePowerUps: true,
+            startingPowerUps: 2,
+            enableTitleArtistGuess: false,
+          ),
+        );
+        room.players['alice']!.timeline.addAll(<TrackCard>[
+          const TrackCard(id: 'p2', year: 1996, title: 't', artist: 'a'),
+          const TrackCard(id: 'p3', year: 1997, title: 't', artist: 'a'),
+          const TrackCard(id: 'p4', year: 1998, title: 't', artist: 'a'),
+        ]);
+        room.startRound(track);
+        expect(
+          room.players.values.every((p) => p.powerUps.length == 2),
+          isTrue,
+        );
+        room.choosePlacementForActivePlayer(4);
+        room.passChallenge(playerId: 'bob');
+        room.revealRound();
+        expect(room.players['alice']!.powerUps.length, 3);
+        expect(room.players['alice']!.fifthCardBonusAwarded, isTrue);
+        final GameRoom restored = GameRoom.fromMap(room.roomCode, room.toMap());
+        expect(
+          restored.players['alice']!.powerUps,
+          room.players['alice']!.powerUps,
+        );
+        restored.buyPowerUp('bob');
+        expect(restored.players['bob']!.tokensCount, 0);
+        expect(restored.players['bob']!.powerUps.length, 3);
+        expect(() => restored.buyPowerUp('bob'), throwsStateError);
+      },
+    );
+
+    test(
+      'encore and forced swap validate turn and retain unused power-ups on failure',
+      () {
+        final GameRoom room = started(clip: true);
+        room.players['alice']!.powerUps.add(PowerUpType.bis);
+        room.players['bob']!.powerUps.add(PowerUpType.forcedTrackSwap);
+        room.usePowerUp(playerId: 'alice', type: PowerUpType.bis);
+        expect(room.clipExtraSeconds, 20);
+        expect(
+          () => room.usePowerUp(
+            playerId: 'bob',
+            type: PowerUpType.forcedTrackSwap,
+          ),
+          throwsStateError,
+        );
+        expect(
+          room.players['bob']!.powerUps,
+          contains(PowerUpType.forcedTrackSwap),
+        );
+        const TrackCard next = TrackCard(
+          id: 'replacement',
+          year: 2000,
+          title: 't',
+          artist: 'a',
+        );
+        room.usePowerUp(
+          playerId: 'bob',
+          type: PowerUpType.forcedTrackSwap,
+          replacement: next,
+        );
+        expect(room.currentTrack!.id, 'replacement');
+        expect(room.clipExtraSeconds, 0);
+      },
+    );
+
+    test('shield blocks challenges and duet rewards the selected partner', () {
+      final GameRoom room = started();
+      room.players['alice']!.powerUps.addAll(<PowerUpType>[
+        PowerUpType.vinylShield,
+        PowerUpType.duet,
+      ]);
+      room.usePowerUp(playerId: 'alice', type: PowerUpType.vinylShield);
+      room.usePowerUp(
+        playerId: 'alice',
+        type: PowerUpType.duet,
+        partnerId: 'bob',
+      );
+      room.choosePlacementForActivePlayer(1);
+      expect(
+        () => room.placeChallengeToken(playerId: 'bob', targetIndex: 0),
+        throwsStateError,
+      );
+      expect(room.canReveal, isTrue);
+      room.revealRound();
+      expect(room.players['bob']!.tokensCount, 3);
+    });
+
+    test(
+      'golden decade penalizes a wrong placement and amnesty returns an unclaimed card',
+      () {
+        final GameRoom room = started();
+        room.players['alice']!.powerUps.addAll(<PowerUpType>[
+          PowerUpType.goldenDecade,
+          PowerUpType.amnesty,
+        ]);
+        room.usePowerUp(playerId: 'alice', type: PowerUpType.goldenDecade);
+        expect(room.goldenDecadeIsBeforeSplit, isFalse);
+        room.usePowerUp(playerId: 'alice', type: PowerUpType.amnesty);
+        room.choosePlacementForActivePlayer(0);
+        room.passChallenge(playerId: 'bob');
+        room.revealRound();
+        expect(room.players['alice']!.tokensCount, 1);
+        expect(room.usedTrackIds, isNot(contains(track.id)));
+      },
+    );
+
+    test('successful mic steal beats amnesty and yields a token', () {
+      final GameRoom room = started();
+      room.players['alice']!.powerUps.add(PowerUpType.amnesty);
+      room.players['bob']!.powerUps.add(PowerUpType.micSteal);
+      room.usePowerUp(playerId: 'alice', type: PowerUpType.amnesty);
+      room.choosePlacementForActivePlayer(0);
+      room.usePowerUp(playerId: 'bob', type: PowerUpType.micSteal);
+      room.placeChallengeToken(playerId: 'bob', targetIndex: 1);
+      room.revealRound();
+      expect(room.players['bob']!.timeline.last.id, track.id);
+      expect(room.players['bob']!.tokensCount, 2);
+      expect(room.usedTrackIds, contains(track.id));
+    });
+
+    test('a challenger earns the fifth-card bonus only once', () {
+      final GameRoom room = GameRoom.demo();
+      room.updateRules(
+        const GameRulesConfig(
+          enablePowerUps: true,
+          startingPowerUps: 0,
+          enableTitleArtistGuess: false,
+        ),
+      );
+      room.players['bob']!.timeline.addAll(<TrackCard>[
+        const TrackCard(id: 'b2', year: 1996, title: 't', artist: 'a'),
+        const TrackCard(id: 'b3', year: 1997, title: 't', artist: 'a'),
+        const TrackCard(id: 'b4', year: 1998, title: 't', artist: 'a'),
+      ]);
+      room.players['bob']!.tokensCount = 5;
+      room.startRound(track);
+      room.choosePlacementForActivePlayer(0);
+      room.placeChallengeToken(playerId: 'bob', targetIndex: 1);
+      room.revealRound();
+      expect(room.players['bob']!.timeline.length, 5);
+      expect(room.players['bob']!.powerUps.length, 1);
+      final GameRoom restored = GameRoom.fromMap(room.roomCode, room.toMap());
+      restored.players['bob']!.timeline.removeLast();
+      restored.buyCardWithoutGuess(
+        boughtCard: const TrackCard(
+          id: 'later',
+          year: 2011,
+          title: 't',
+          artist: 'a',
+        ),
+      );
+      expect(restored.players['bob']!.timeline.length, 5);
+      expect(restored.players['bob']!.powerUps.length, 1);
+    });
+
+    test(
+      'amnesty accepts a title-only guess and returns an unclaimed card',
+      () {
+        final GameRoom room = GameRoom.demo();
+        room.updateRules(
+          const GameRulesConfig(enablePowerUps: true, startingPowerUps: 0),
+        );
+        room.startRound(track);
+        room.players['alice']!.powerUps.add(PowerUpType.amnesty);
+        room.usePowerUp(playerId: 'alice', type: PowerUpType.amnesty);
+        room.choosePlacementForActivePlayer(0);
+        room.submitGuess(title: 'Track', artist: '');
+        room.passChallenge(playerId: 'bob');
+        room.revealRound();
+        expect(room.status, GameStatus.guessReview);
+        expect(room.usedTrackIds, contains(track.id));
+        room.reviewGuess(playerId: 'bob', accepted: true);
+        expect(room.usedTrackIds, isNot(contains(track.id)));
+        expect(room.players['alice']!.tokensCount, 3);
+      },
+    );
+
+    test('antique sale discounts a card bought between rounds', () {
+      final GameRoom room = started();
+      room.choosePlacementForActivePlayer(1);
+      room.passChallenge(playerId: 'bob');
+      room.revealRound();
+      room.players['bob']!.powerUps.add(PowerUpType.antiqueSale);
+      room.usePowerUp(playerId: 'bob', type: PowerUpType.antiqueSale);
+      room.buyCardWithoutGuess(
+        boughtCard: const TrackCard(
+          id: 'sale',
+          year: 2008,
+          title: 't',
+          artist: 'a',
+        ),
+      );
+      expect(room.players['bob']!.tokensCount, 0);
+      expect(room.players['bob']!.timeline.any((c) => c.id == 'sale'), isTrue);
+    });
+  });
+
+  group('Match settings', () {
+    const TrackCard track = TrackCard(
+      id: 'rules-track',
+      year: 2010,
+      title: 'Track',
+      artist: 'Artist',
+    );
+
+    test('settings round-trip and initialize tokens for all players', () {
+      final GameRoom room = GameRoom.demo();
+      const GameRulesConfig rules = GameRulesConfig(
+        cardsToWin: 5,
+        startingTokens: 0,
+        useMidTrack40sClip: true,
+        enableTitleArtistGuess: false,
+        allowChallengeWithoutTokens: true,
+      );
+      room.updateRules(rules);
+      final GameRoom restored = GameRoom.fromMap(room.roomCode, room.toMap());
+      expect(restored.rules.toMap(), rules.toMap());
+      expect(restored.players.values.every((p) => p.tokensCount == 0), isTrue);
+      restored.startRound(track);
+      expect(restored.matchStarted, isTrue);
+      expect(() => restored.updateRules(rules), throwsStateError);
+    });
+
+    test('disabled guessing and free challenges use configured win target', () {
+      final GameRoom room = GameRoom.demo();
+      room.updateRules(
+        const GameRulesConfig(
+          cardsToWin: 5,
+          startingTokens: 0,
+          enableTitleArtistGuess: false,
+          allowChallengeWithoutTokens: true,
+        ),
+      );
+      room.players['alice']!.timeline.addAll(<TrackCard>[
+        const TrackCard(id: 'a2', year: 1996, title: 'a', artist: 'a'),
+        const TrackCard(id: 'a3', year: 1997, title: 'b', artist: 'b'),
+        const TrackCard(id: 'a4', year: 1998, title: 'c', artist: 'c'),
+      ]);
+      room.startRound(track);
+      room.choosePlacementForActivePlayer(4);
+      expect(room.status, GameStatus.challenging);
+      room.placeChallengeToken(playerId: 'bob', targetIndex: 0);
+      expect(room.players['bob']!.tokensCount, 0);
+      room.revealRound();
+      expect(room.status, GameStatus.gameOver);
+      expect(room.players['alice']!.timeline.length, 5);
+    });
+
+    test(
+      'challenge spends an available token even when free challenge enabled',
+      () {
+        final GameRoom room = GameRoom.demo();
+        room.updateRules(
+          const GameRulesConfig(
+            allowChallengeWithoutTokens: true,
+            enableTitleArtistGuess: false,
+          ),
+        );
+        room.startRound(track);
+        room.choosePlacementForActivePlayer(1);
+        room.placeChallengeToken(playerId: 'bob', targetIndex: 0);
+        expect(room.players['bob']!.tokensCount, 1);
+      },
+    );
+
+    test('legacy timer fields are ignored', () {
+      final Map<String, dynamic> data = GameRoom.demo().toMap();
+      data['rules'] = <String, dynamic>{
+        ...const GameRulesConfig().toMap(),
+        'turnTimeLimitSeconds': 30,
+      }..remove('useMidTrack40sClip');
+      data['turnStartedAt'] = 'obsolete';
+      final GameRoom room = GameRoom.fromMap('DEMO42', data);
+      expect(room.rules.useMidTrack40sClip, isFalse);
+      room.startRound(track);
+      room.choosePlacementForActivePlayer(1);
+      expect(room.status, GameStatus.guessing);
+      expect(room.toMap().containsKey('turnStartedAt'), isFalse);
+    });
+  });
+
   group('GameRoom round flow', () {
     test('active player placement and challenge resolve correctly', () {
       final room = GameRoom.demo();

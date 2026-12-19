@@ -21,6 +21,10 @@ service cloud.firestore {
         'selectedPackId',
         'selectedPackName',
         'expiresAt',
+        'rules',
+        'matchStarted',
+        'turnStartedAt',
+        'powerUpRound',
         'players',
       ]);
     }
@@ -47,7 +51,7 @@ service cloud.firestore {
 
     function isPlayer(player) {
       return player is map
-        && player.keys().hasOnly(['id', 'name', 'tokensCount', 'isReady', 'timeline'])
+        && player.keys().hasOnly(['id', 'name', 'tokensCount', 'isReady', 'timeline', 'powerUps', 'fifthCardBonusAwarded'])
         && player.id is string
         && player.name is string
         && player.tokensCount is int
@@ -55,7 +59,36 @@ service cloud.firestore {
         && player.tokensCount <= 5
         && player.isReady is bool
         && player.timeline is list
-        && player.timeline.size() <= 10;
+        && player.timeline.size() <= 15
+        && player.get('powerUps', []) is list
+        && player.get('powerUps', []).size() <= 1000
+        && player.get('powerUps', []).hasOnly(['bis', 'forcedTrackSwap', 'vinylShield', 'goldenDecade', 'amnesty', 'micSteal', 'antiqueSale', 'duet'])
+        && player.get('fifthCardBonusAwarded', false) is bool;
+    }
+
+    function validGameRules(data) {
+      let config = data.get('rules', null);
+      return (config == null || (config is map
+        && config.keys().hasAll(['cardsToWin', 'startingTokens', 'enableTitleArtistGuess', 'allowChallengeWithoutTokens'])
+        && config.keys().hasOnly(['cardsToWin', 'startingTokens', 'turnTimeLimitSeconds', 'useMidTrack40sClip', 'enableTitleArtistGuess', 'allowChallengeWithoutTokens', 'enablePowerUps', 'startingPowerUps'])
+        && config.cardsToWin in [5, 7, 10, 15]
+        && config.startingTokens in [0, 2, 3, 5]
+        && config.get('useMidTrack40sClip', false) is bool
+        && config.get('enablePowerUps', false) is bool
+        && config.get('startingPowerUps', 1) in [0, 1, 2, 3]
+        && (config.get('turnTimeLimitSeconds', null) == null || config.turnTimeLimitSeconds in [30, 60, 90])
+        && config.enableTitleArtistGuess is bool
+        && config.allowChallengeWithoutTokens is bool));
+    }
+
+    function rulesChangeAllowed() {
+      return (request.resource.data.get('rules', null) == resource.data.get('rules', null)
+          || (request.auth.uid == resource.data.hostPlayerId
+            && !resource.data.get('matchStarted', false)
+            && resource.data.currentTrack == null
+            && resource.data.status == 'playing'))
+        && (!resource.data.get('matchStarted', false)
+          || request.resource.data.get('matchStarted', false));
     }
 
     function hasValidPlayers(data) {
@@ -85,7 +118,22 @@ service cloud.firestore {
         && data.challengeResponses is map
         && (data.guessedTitle == null || data.guessedTitle is string)
         && (data.guessedArtist == null || data.guessedArtist is string)
-        && data.guessApprovals is map;
+        && data.guessApprovals is map
+        && validPowerUpRound(data.get('powerUpRound', null));
+    }
+
+    function validPowerUpRound(effects) {
+      return effects == null || (effects is map
+        && effects.keys().hasAll(['vinylShieldActive', 'goldenDecadeActive', 'amnestyActive', 'antiqueSaleActive', 'duetPartnerId', 'clipExtraSeconds', 'micStealPlayers', 'returnTrackToPool'])
+        && effects.keys().hasOnly(['vinylShieldActive', 'goldenDecadeActive', 'amnestyActive', 'antiqueSaleActive', 'duetPartnerId', 'clipExtraSeconds', 'micStealPlayers', 'returnTrackToPool'])
+        && effects.vinylShieldActive is bool
+        && effects.goldenDecadeActive is bool
+        && effects.amnestyActive is bool
+        && effects.antiqueSaleActive is bool
+        && (effects.duetPartnerId == null || effects.duetPartnerId is string)
+        && effects.clipExtraSeconds is int && effects.clipExtraSeconds >= 0
+        && effects.micStealPlayers is list && effects.micStealPlayers.size() <= 8
+        && effects.returnTrackToPool is bool);
     }
 
     function hasValidTrackPack(data) {
@@ -100,7 +148,7 @@ service cloud.firestore {
 
     function hasValidUsedTracks(data) {
       return data.usedTrackIds is list
-        && data.usedTrackIds.size() <= 100;
+        && data.usedTrackIds.size() <= 1000;
     }
 
     function hasValidPlacedTokenShape(token) {
@@ -137,7 +185,9 @@ service cloud.firestore {
         && hasValidRoundFields(data)
         && hasValidTrackPack(data)
         && hasValidExpiry(data)
-        && hasValidUsedTracks(data);
+        && hasValidUsedTracks(data)
+        && data.get('matchStarted', false) is bool
+        && (data.get('turnStartedAt', null) == null || data.turnStartedAt is timestamp);
     }
 
     function isMember(data) {
@@ -193,18 +243,9 @@ service cloud.firestore {
     }
 
     function nonActiveCoreUnchanged() {
-      return request.resource.data.status == resource.data.status
-        && request.resource.data.turnPlayerId == resource.data.turnPlayerId
-        && request.resource.data.hostPlayerId == resource.data.hostPlayerId
-        && request.resource.data.currentTrack == resource.data.currentTrack
-        && request.resource.data.timeLocation == resource.data.timeLocation
-        && request.resource.data.usedTrackIds == resource.data.usedTrackIds
-        && request.resource.data.selectedPackId == resource.data.selectedPackId
-        && request.resource.data.selectedPackName == resource.data.selectedPackName
-        && request.resource.data.expiresAt == resource.data.expiresAt
-        && request.resource.data.guessedTitle == resource.data.guessedTitle
-        && request.resource.data.guessedArtist == resource.data.guessedArtist
-        && request.resource.data.guessApprovals == resource.data.guessApprovals;
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        'players', 'placedTokens', 'challengeResponses'
+      ]);
     }
 
     function onlySelfPlayerPayloadChanged() {
@@ -228,13 +269,18 @@ service cloud.firestore {
       return resource.data.players.keys().hasAny([request.auth.uid])
         && request.auth.uid != resource.data.turnPlayerId
         && resource.data.status == 'challenging'
+        && !resource.data.get('powerUpRound', {}).get('vinylShieldActive', false)
         && request.resource.data.status == 'challenging'
         && nonActiveCoreUnchanged()
         && onlySelfPlayerPayloadChanged()
         && playerDiff.addedKeys().size() == 0
         && playerDiff.removedKeys().size() == 0
         && playerDiff.changedKeys().hasOnly(['tokensCount'])
-        && newPlayer.tokensCount == oldPlayer.tokensCount - 1
+        && (newPlayer.tokensCount == oldPlayer.tokensCount - 1
+          || (resource.data.get('rules', null) != null
+            && resource.data.rules.allowChallengeWithoutTokens
+            && oldPlayer.tokensCount == 0
+            && newPlayer.tokensCount == 0))
         && responseDiff.addedKeys().hasOnly([request.auth.uid])
         && request.resource.data.challengeResponses[request.auth.uid] == true
         && newTokens.size() == oldSize + 1
@@ -280,24 +326,90 @@ service cloud.firestore {
         && oldPlayer.isReady != newPlayer.isReady;
     }
 
+    function isValidPowerUpPurchase() {
+      let oldPlayer = resource.data.players[request.auth.uid];
+      let newPlayer = request.resource.data.players[request.auth.uid];
+      let oldItems = oldPlayer.get('powerUps', []);
+      let newItems = newPlayer.get('powerUps', []);
+      return resource.data.get('rules', null) != null
+        && resource.data.rules.get('enablePowerUps', false)
+        && resource.data.get('matchStarted', false)
+        && resource.data.status != 'gameOver'
+        && onlySelfPlayerPayloadChanged()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players'])
+        && newPlayer.diff(oldPlayer).affectedKeys().hasOnly(['tokensCount', 'powerUps'])
+        && oldPlayer.tokensCount >= 2
+        && newPlayer.tokensCount == oldPlayer.tokensCount - 2
+        && newItems.size() == oldItems.size() + 1
+        && newItems == oldItems.concat([newItems[newItems.size() - 1]]);
+    }
+
+    function consumedPowerUp(type) {
+      let oldPlayer = resource.data.players[request.auth.uid];
+      let newPlayer = request.resource.data.players[request.auth.uid];
+      let oldItems = oldPlayer.get('powerUps', []);
+      let newItems = newPlayer.get('powerUps', []);
+      return oldItems.hasAny([type])
+        && newItems.size() + 1 == oldItems.size()
+        && oldItems.removeAll([type]) == newItems.removeAll([type])
+        && newPlayer.diff(oldPlayer).affectedKeys().hasOnly(['powerUps'])
+        && onlySelfPlayerPayloadChanged();
+    }
+
+    function isValidNonActivePowerUp() {
+      let oldEffects = resource.data.get('powerUpRound', {});
+      let newEffects = request.resource.data.get('powerUpRound', {});
+      let effectsDiff = newEffects.diff(oldEffects).affectedKeys();
+      return resource.data.get('rules', null) != null
+        && resource.data.rules.get('enablePowerUps', false)
+        && resource.data.get('matchStarted', false)
+        && request.auth.uid != resource.data.turnPlayerId
+        && (
+          (resource.data.status == 'challenging'
+            && !oldEffects.get('vinylShieldActive', false)
+            && !resource.data.challengeResponses.keys().hasAny([request.auth.uid])
+            && consumedPowerUp('micSteal')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'powerUpRound'])
+            && effectsDiff.hasOnly(['micStealPlayers'])
+            && !oldEffects.micStealPlayers.hasAny([request.auth.uid])
+            && newEffects.micStealPlayers.size() == oldEffects.micStealPlayers.size() + 1
+            && newEffects.micStealPlayers.toSet().difference(oldEffects.micStealPlayers.toSet()) == [request.auth.uid].toSet()
+            && oldEffects.micStealPlayers.toSet().difference(newEffects.micStealPlayers.toSet()).size() == 0)
+          || (resource.data.status == 'playing' && resource.data.currentTrack != null
+            && consumedPowerUp('forcedTrackSwap')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'powerUpRound', 'currentTrack', 'usedTrackIds'])
+            && effectsDiff.hasOnly(['clipExtraSeconds'])
+            && newEffects.clipExtraSeconds == 0
+            && request.resource.data.currentTrack != null
+            && !resource.data.usedTrackIds.hasAny([request.resource.data.currentTrack.id])
+            && request.resource.data.usedTrackIds.toSet().difference(resource.data.usedTrackIds.toSet())
+                == [request.resource.data.currentTrack.id].toSet()
+            && resource.data.usedTrackIds.toSet().difference(request.resource.data.usedTrackIds.toSet()).size() == 0)
+        );
+    }
+
     function isValidGuessReviewByNonActiveMember() {
       let approvalsDiff = request.resource.data.guessApprovals.diff(resource.data.guessApprovals);
+      let oldEffects = resource.data.get('powerUpRound', null);
+      let newEffects = request.resource.data.get('powerUpRound', null);
       return isMember(resource.data)
         && request.auth.uid != resource.data.turnPlayerId
         && resource.data.status == 'guessReview'
-        && request.resource.data.status in ['guessReview', 'playing']
+        && request.resource.data.status in ['guessReview', 'playing', 'gameOver']
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'turnPlayerId', 'currentTrack', 'timeLocation',
           'placedTokens', 'challengeResponses', 'players', 'guessedTitle',
-          'guessedArtist', 'guessApprovals'
+          'guessedArtist', 'guessApprovals', 'expiresAt', 'powerUpRound', 'usedTrackIds'
         ])
         && (
           (
             request.resource.data.status == 'guessReview'
             && approvalsDiff.addedKeys().hasOnly([request.auth.uid])
+            && newEffects == oldEffects
+            && request.resource.data.usedTrackIds == resource.data.usedTrackIds
           )
           || (
-            request.resource.data.status == 'playing'
+            request.resource.data.status in ['playing', 'gameOver']
             && request.resource.data.currentTrack == null
             && request.resource.data.timeLocation == null
             && request.resource.data.placedTokens.size() == 0
@@ -305,7 +417,22 @@ service cloud.firestore {
             && request.resource.data.guessedTitle == null
             && request.resource.data.guessedArtist == null
             && request.resource.data.guessApprovals.size() == 0
-            && request.resource.data.turnPlayerId != resource.data.turnPlayerId
+            && (oldEffects == null
+              ? newEffects == null && request.resource.data.usedTrackIds == resource.data.usedTrackIds
+              : newEffects == {
+                  'vinylShieldActive': false, 'goldenDecadeActive': false,
+                  'amnestyActive': false, 'antiqueSaleActive': false,
+                  'duetPartnerId': null, 'clipExtraSeconds': 0,
+                  'micStealPlayers': [], 'returnTrackToPool': false
+                }
+                && (oldEffects.returnTrackToPool
+                  ? resource.data.currentTrack != null
+                    && resource.data.usedTrackIds.toSet().difference(request.resource.data.usedTrackIds.toSet()) == [resource.data.currentTrack.id].toSet()
+                    && request.resource.data.usedTrackIds.toSet().difference(resource.data.usedTrackIds.toSet()).size() == 0
+                  : request.resource.data.usedTrackIds == resource.data.usedTrackIds))
+            && (request.resource.data.status == 'playing'
+              ? request.resource.data.turnPlayerId != resource.data.turnPlayerId
+              : request.resource.data.turnPlayerId == resource.data.turnPlayerId)
             && request.resource.data.players.diff(resource.data.players)
                 .changedKeys().hasOnly([resource.data.turnPlayerId])
             && request.resource.data.players[resource.data.turnPlayerId]
@@ -333,18 +460,16 @@ service cloud.firestore {
         && playersDiff.addedKeys().hasOnly([request.auth.uid])
         && playersDiff.changedKeys().size() == 0
         && playersDiff.removedKeys().size() == 0
-        && request.resource.data.status == resource.data.status
-        && request.resource.data.turnPlayerId == resource.data.turnPlayerId
-        && request.resource.data.hostPlayerId == resource.data.hostPlayerId
-        && request.resource.data.currentTrack == resource.data.currentTrack
-        && request.resource.data.timeLocation == resource.data.timeLocation
-        && request.resource.data.usedTrackIds == resource.data.usedTrackIds
-        && request.resource.data.selectedPackId == resource.data.selectedPackId
-        && request.resource.data.selectedPackName == resource.data.selectedPackName
-        && request.resource.data.expiresAt == resource.data.expiresAt
-        && request.resource.data.placedTokens == resource.data.placedTokens
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players'])
         && hasValidRequesterPlayer(request.resource.data)
-        && request.resource.data.players[request.auth.uid].tokensCount == 2;
+        && request.resource.data.players[request.auth.uid].get('fifthCardBonusAwarded', false) == false
+        && request.resource.data.players[request.auth.uid].get('powerUps', []).size() ==
+            (resource.data.get('rules', null) != null
+              && resource.data.rules.get('enablePowerUps', false)
+              && resource.data.get('matchStarted', false)
+                ? resource.data.rules.get('startingPowerUps', 1) : 0)
+        && request.resource.data.players[request.auth.uid].tokensCount ==
+            (resource.data.get('rules', null) == null ? 2 : resource.data.rules.startingTokens);
     }
 
     function isValidSelfLeaveUpdate() {
@@ -388,25 +513,43 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && isValidRoomDoc(request.resource.data)
+        && validGameRules(request.resource.data)
         && hasValidRequesterPlayer(request.resource.data)
+        && !request.resource.data.get('matchStarted', false)
+        && request.resource.data.get('turnStartedAt', null) == null
         && request.resource.data.players.keys().hasAny([request.auth.uid]);
 
       allow update: if signedIn()
         && isValidRoomDoc(request.resource.data)
         && membershipTransitionAllowed()
         && statusTransitionAllowed()
+        && rulesChangeAllowed()
+        && (request.resource.data.get('rules', null) == resource.data.get('rules', null)
+          || validGameRules(request.resource.data))
         && (
-          (
-            isMember(resource.data)
-            && request.auth.uid == resource.data.turnPlayerId
-            && hasValidRequesterPlayer(request.resource.data)
-          )
-          || isValidChallengeWriteByNonActiveMember()
-          || isValidPassWriteByNonActiveMember()
-          || isValidReadyToggleUpdate()
-          || isValidGuessReviewByNonActiveMember()
-          || isValidSelfJoinUpdate()
-          || isValidSelfLeaveUpdate()
+          !isMember(resource.data)
+            ? isValidSelfJoinUpdate()
+            : !isMember(request.resource.data)
+              ? isValidSelfLeaveUpdate()
+              : request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players'])
+                  && isValidPowerUpPurchase()
+                ? true
+              : request.auth.uid != resource.data.turnPlayerId
+                  && request.resource.data.players[request.auth.uid].get('powerUps', []) != resource.data.players[request.auth.uid].get('powerUps', [])
+                ? isValidNonActivePowerUp()
+              : request.auth.uid == resource.data.hostPlayerId
+                  && request.resource.data.get('rules', null) != resource.data.get('rules', null)
+                  && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rules', 'players'])
+                    ? true
+                : request.auth.uid == resource.data.turnPlayerId
+                  ? hasValidRequesterPlayer(request.resource.data)
+                  : resource.data.status == 'guessReview'
+                    ? isValidGuessReviewByNonActiveMember()
+                    : request.resource.data.challengeResponses != resource.data.challengeResponses
+                    ? (request.resource.data.challengeResponses.get(request.auth.uid, null) == true
+                        ? isValidChallengeWriteByNonActiveMember()
+                        : isValidPassWriteByNonActiveMember())
+                    : isValidReadyToggleUpdate()
         );
 
     }

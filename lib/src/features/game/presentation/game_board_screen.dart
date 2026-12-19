@@ -4,8 +4,11 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:schlagier/src/core/services/app_services.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
+import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
+import 'package:schlagier/src/features/game/presentation/power_up_presentation.dart';
 import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
+import 'package:schlagier/theme/szlagier_theme.dart';
 
 class GameBoardScreen extends StatefulWidget {
   const GameBoardScreen({
@@ -42,6 +45,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   String? _pendingPlaybackTrackId;
   String? _playedTrackId;
   String? _guessFeedback;
+  Route<void>? _trackPlayerRoute;
 
   final TextEditingController _titleGuessController = TextEditingController();
   final TextEditingController _artistGuessController = TextEditingController();
@@ -60,6 +64,18 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
 
   bool get _challengeActionsBlocked =>
       _trackPlaybackPending || _connecting || _actionInFlight;
+
+  String _localizedSyncInfo() {
+    const String prefix = 'Realtime room: ';
+    if (_syncInfo.startsWith(prefix)) {
+      return tr(
+        context,
+        'Realtime room: {code}',
+        args: <String, Object?>{'code': _syncInfo.substring(prefix.length)},
+      );
+    }
+    return tr(context, _syncInfo);
+  }
 
   PlayerState get _viewer {
     if (_myPlayerId != null) {
@@ -111,6 +127,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   @override
   void dispose() {
     _roomSubscription?.cancel();
+    _revision.dispose();
     _titleGuessController.dispose();
     _artistGuessController.dispose();
     super.dispose();
@@ -213,7 +230,16 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       _lastStatus = updated.status;
       _lastRoundSummary = roundSummary;
     });
-
+    if (_pendingPlaybackTrackId != null &&
+        updated.currentTrack?.id != _pendingPlaybackTrackId) {
+      final Route<void>? route = _trackPlayerRoute;
+      if (route != null && route.isActive) {
+        Navigator.of(context).removeRoute(route);
+      }
+      _trackPlayerRoute = null;
+      _pendingPlaybackTrackId = null;
+      _playedTrackId = null;
+    }
     _handleRoundPhaseEffects(previousStatus, updated.status);
     _showPresenceNoticeIfNeeded(previousRoom, updated);
     _showRoundSummaryIfNeeded(
@@ -337,39 +363,58 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       showDialog<void>(
         context: context,
         builder: (BuildContext context) {
-          return AlertDialog(
-            title: Row(
-              children: <Widget>[
-                Icon(
-                  outcome != null &&
-                          GameRoom.isValidTrackPlacement(
-                            outcome!.timeline,
-                            outcome!.guessedIndex,
-                            outcome!.track.year,
-                          )
-                      ? Icons.check_circle_rounded
-                      : Icons.info_rounded,
-                  color:
-                      outcome != null &&
-                          GameRoom.isValidTrackPlacement(
-                            outcome!.timeline,
-                            outcome!.guessedIndex,
-                            outcome!.track.year,
-                          )
-                      ? Colors.greenAccent
-                      : Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Round result')),
-              ],
+          final Size screen = MediaQuery.sizeOf(context);
+          final bool horizontal = screen.width > screen.height;
+          final Widget continueButton = FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: SzlagierColors.acceptance,
+              foregroundColor: Colors.white,
+              minimumSize: horizontal
+                  ? const Size(200, 48)
+                  : const Size.fromHeight(48),
             ),
-            content: _RoundOutcomeCard(summary: summary, outcome: outcome),
-            actions: <Widget>[
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Continue'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(tr(context, 'Continue')),
+          );
+          if (!horizontal) {
+            return AlertDialog(
+              title: Text(
+                tr(context, 'Round result'),
+                textAlign: TextAlign.center,
               ),
-            ],
+              content: SingleChildScrollView(
+                child: _RoundOutcomeCard(summary: summary, outcome: outcome),
+              ),
+              actions: <Widget>[
+                SizedBox(width: double.infinity, child: continueButton),
+              ],
+            );
+          }
+          return AlertDialog(
+            backgroundColor: SzlagierColors.panel,
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: screen.width * 0.05,
+              vertical: 8,
+            ),
+            contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: const BorderSide(color: SzlagierColors.purple),
+            ),
+            elevation: 12,
+            shadowColor: SzlagierColors.purple,
+            content: SizedBox(
+              width: screen.width * 0.9,
+              child: _RoundOutcomeCard(
+                summary: summary,
+                outcome: outcome,
+                horizontal: true,
+              ),
+            ),
+            actionsAlignment: MainAxisAlignment.end,
+            actions: <Widget>[continueButton],
           );
         },
       );
@@ -429,7 +474,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(tr(context, message))));
   }
 
   void _recordActivity(String message) {
@@ -493,14 +538,14 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     }
 
     if (!_isRealtime) {
-      _goBackToJoin();
+      _goBackToMultiplayerMenu();
       return;
     }
 
     final FirestoreRoomService? service = _roomService;
     final String? uid = _myPlayerId;
     if (service == null || uid == null) {
-      _goBackToJoin();
+      _goBackToMultiplayerMenu();
       return;
     }
 
@@ -515,11 +560,12 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       if (!mounted) {
         return;
       }
-      _goBackToJoin();
+      _goBackToMultiplayerMenu();
     } on RoomActionException catch (error) {
       _showInfo(error.message);
     } catch (_) {
-      _showInfo('Could not leave table.');
+      if (!mounted) return;
+      _showInfo(tr(context, 'Could not leave table.'));
     } finally {
       if (mounted) {
         setState(() {
@@ -534,18 +580,21 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Leave table?'),
-          content: const Text(
-            'You will leave the current match and return to the join screen.',
+          title: Text(tr(context, 'Leave table?')),
+          content: Text(
+            tr(
+              context,
+              'You will leave the current match and return to the multiplayer menu.',
+            ),
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Stay'),
+              child: Text(tr(context, 'Stay')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Leave table'),
+              child: Text(tr(context, 'Leave table')),
             ),
           ],
         );
@@ -555,10 +604,11 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     return shouldLeave ?? false;
   }
 
-  void _goBackToJoin() {
+  void _goBackToMultiplayerMenu() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => LobbyScreen(firebaseReady: widget.firebaseReady),
+        builder: (_) =>
+            MultiplayerModeScreen(firebaseReady: widget.firebaseReady),
       ),
       (Route<dynamic> route) => false,
     );
@@ -600,9 +650,40 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     final TrackPlayerBuilder playerBuilder = AppServices.of(
       context,
     ).trackPlayerBuilder;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => playerBuilder(card)));
+    final MaterialPageRoute<void> route = MaterialPageRoute<void>(
+      builder: (BuildContext context) => ValueListenableBuilder<int>(
+        valueListenable: _revision,
+        builder: (BuildContext context, int _, Widget? child) => Stack(
+          children: <Widget>[
+            playerBuilder(
+              card,
+              room.rules.useMidTrack40sClip,
+              room.clipExtraSeconds,
+            ),
+            if (room.rules.enablePowerUps && room.matchStarted)
+              Positioned(
+                right: 12,
+                top: 4,
+                child: SafeArea(
+                  child: Material(
+                    color: SzlagierColors.panel,
+                    borderRadius: BorderRadius.circular(20),
+                    child: IconButton(
+                      tooltip: tr(context, 'Power-ups'),
+                      color: SzlagierColors.purple,
+                      onPressed: _showPowerUps,
+                      icon: const Icon(Icons.bolt),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    _trackPlayerRoute = route;
+    await Navigator.of(context).push(route);
+    if (_trackPlayerRoute == route) _trackPlayerRoute = null;
     if (!mounted) {
       return;
     }
@@ -650,6 +731,306 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
 
     _applyLocalUpdate(() => room.buyCardWithoutGuess(boughtCard: card));
     _recordActivity('Bought a card without guessing.');
+  }
+
+  bool _canUsePowerUp(PowerUpType type) {
+    if (_connecting ||
+        _actionInFlight ||
+        !room.matchStarted ||
+        !room.rules.enablePowerUps) {
+      return false;
+    }
+    final bool beforePlacement =
+        room.status == GameStatus.playing && room.currentTrack != null;
+    switch (type) {
+      case PowerUpType.bis:
+        return _isMyTurn && beforePlacement && room.rules.useMidTrack40sClip;
+      case PowerUpType.forcedTrackSwap:
+        return !_isMyTurn &&
+            beforePlacement &&
+            _drawPile.any(
+              (TrackCard track) => !room.usedTrackIds.contains(track.id),
+            );
+      case PowerUpType.vinylShield:
+        return _isMyTurn && beforePlacement && !room.vinylShieldActive;
+      case PowerUpType.goldenDecade:
+        return _isMyTurn &&
+            beforePlacement &&
+            !room.goldenDecadeActive &&
+            room.activePlayer.timeline.isNotEmpty;
+      case PowerUpType.amnesty:
+        return _isMyTurn && beforePlacement && !room.amnestyActive;
+      case PowerUpType.micSteal:
+        return !_isMyTurn &&
+            room.status == GameStatus.challenging &&
+            !room.vinylShieldActive &&
+            !room.hasRespondedToChallenge(_viewerPlayerId) &&
+            !room.micStealPlayers.contains(_viewerPlayerId);
+      case PowerUpType.antiqueSale:
+        return _isMyTurn &&
+            room.status == GameStatus.playing &&
+            room.currentTrack == null &&
+            !room.antiqueSaleActive;
+      case PowerUpType.duet:
+        return _isMyTurn &&
+            beforePlacement &&
+            room.duetPartnerId == null &&
+            room.players.length > 1;
+    }
+  }
+
+  void _showPowerUps() {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        contentPadding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        title: Text(tr(dialogContext, 'Power-ups')),
+        content: SizedBox(
+          width: 460,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _revision,
+            builder: (BuildContext context, int _, Widget? child) {
+              final PlayerState? player = room.players[_viewerPlayerId];
+              if (player == null) {
+                return Text(tr(context, 'Player left the room.'));
+              }
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      tr(
+                        context,
+                        'Your tokens: {count}',
+                        args: <String, Object?>{'count': player.tokensCount},
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed:
+                          player.tokensCount >= 2 &&
+                              !_actionInFlight &&
+                              !_connecting &&
+                              room.matchStarted &&
+                              room.status != GameStatus.gameOver
+                          ? () => _buyPowerUp()
+                          : null,
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      label: Text(
+                        tr(context, 'Shop: random power-up (-2 tokens)'),
+                      ),
+                    ),
+                    ExpansionTile(
+                      key: const ValueKey<String>('shop-power-ups'),
+                      title: Text(tr(context, 'Possible power-ups')),
+                      children: <Widget>[
+                        for (final PowerUpType type in PowerUpType.values)
+                          _powerUpRow(
+                            dialogContext,
+                            type,
+                            key: ValueKey<String>('shop-${type.name}'),
+                            owned: false,
+                          ),
+                      ],
+                    ),
+                    if (player.powerUps.isEmpty)
+                      Text(tr(context, 'No power-ups yet.')),
+                    for (int i = 0; i < player.powerUps.length; i++)
+                      _powerUpRow(
+                        dialogContext,
+                        player.powerUps[i],
+                        key: ValueKey<String>('owned-power-up-$i'),
+                        owned: true,
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: Text(tr(dialogContext, 'Close')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _powerUpRow(
+    BuildContext panelContext,
+    PowerUpType type, {
+    required Key key,
+    required bool owned,
+  }) {
+    void showInfo() =>
+        unawaited(_showPowerUpInfo(panelContext, type, allowUse: owned));
+
+    return InkWell(
+      key: key,
+      onLongPress: showInfo,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: <Widget>[
+            PowerUpIcon(type: type),
+            const SizedBox(width: 8),
+            Expanded(child: Text(tr(context, type.nameKey))),
+            IconButton(
+              tooltip: tr(
+                context,
+                'Power-up information: {name}',
+                args: <String, Object?>{'name': tr(context, type.nameKey)},
+              ),
+              onPressed: showInfo,
+              icon: const Icon(Icons.info_outline),
+            ),
+            if (owned)
+              FilledButton(
+                onPressed: _canUsePowerUp(type)
+                    ? () {
+                        Navigator.of(panelContext).pop();
+                        unawaited(_usePowerUp(type));
+                      }
+                    : null,
+                child: Text(tr(context, 'Use')),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showPowerUpInfo(
+    BuildContext panelContext,
+    PowerUpType type, {
+    required bool allowUse,
+  }) async {
+    final bool? use = await showDialog<bool>(
+      context: panelContext,
+      builder: (BuildContext infoContext) => ValueListenableBuilder<int>(
+        valueListenable: _revision,
+        builder: (BuildContext context, int _, Widget? child) {
+          final bool canUse =
+              allowUse &&
+              (room.players[_viewerPlayerId]?.powerUps.contains(type) ??
+                  false) &&
+              _canUsePowerUp(type);
+          return AlertDialog(
+            key: const ValueKey<String>('power-up-info'),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 12,
+            ),
+            title: Row(
+              children: <Widget>[
+                PowerUpIcon(type: type),
+                const SizedBox(width: 12),
+                Expanded(child: Text(tr(context, type.nameKey))),
+              ],
+            ),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 440,
+                child: Text(tr(context, type.rulesKey)),
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(infoContext).pop(false),
+                child: Text(tr(context, 'Close')),
+              ),
+              if (allowUse)
+                FilledButton(
+                  onPressed: canUse
+                      ? () => Navigator.of(infoContext).pop(true)
+                      : null,
+                  child: Text(tr(context, 'Use')),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+    if (use != true || !mounted || !panelContext.mounted) return;
+    if (!(room.players[_viewerPlayerId]?.powerUps.contains(type) ?? false) ||
+        !_canUsePowerUp(type)) {
+      _showInfo(tr(context, 'Power-up is unavailable.'));
+      return;
+    }
+    Navigator.of(panelContext).pop();
+    unawaited(_usePowerUp(type));
+  }
+
+  void _buyPowerUp() {
+    if (_isRealtime) {
+      unawaited(
+        _runRemoteAction(
+          (FirestoreRoomService service, String uid) =>
+              service.buyPowerUp(roomCode: widget.roomCode, actorId: uid),
+        ),
+      );
+    } else {
+      _applyLocalUpdate(() => room.buyPowerUp(_viewerPlayerId));
+    }
+  }
+
+  Future<void> _usePowerUp(PowerUpType type) async {
+    String? partnerId;
+    if (type == PowerUpType.duet) {
+      partnerId = await showDialog<String>(
+        context: context,
+        builder: (BuildContext context) => SimpleDialog(
+          title: Text(tr(context, 'Choose a duet partner')),
+          children: room.players.values
+              .where((PlayerState player) => player.id != _viewerPlayerId)
+              .map(
+                (PlayerState player) => SimpleDialogOption(
+                  onPressed: () => Navigator.of(context).pop(player.id),
+                  child: Text(player.name),
+                ),
+              )
+              .toList(),
+        ),
+      );
+      if (partnerId == null || !mounted) return;
+    }
+    TrackCard? replacement;
+    if (type == PowerUpType.forcedTrackSwap) {
+      try {
+        replacement = _drawNextCard();
+      } on StateError catch (error) {
+        _showInfo(error.message);
+        return;
+      }
+    }
+    final String? expectedTrackId = room.currentTrack?.id;
+    if (_isRealtime) {
+      await _runRemoteAction(
+        (FirestoreRoomService service, String uid) => service.usePowerUp(
+          roomCode: widget.roomCode,
+          actorId: uid,
+          type: type,
+          expectedTrackId: expectedTrackId,
+          replacement: replacement,
+          partnerId: partnerId,
+        ),
+      );
+    } else {
+      try {
+        _applyLocalUpdate(
+          () => room.usePowerUp(
+            playerId: _viewerPlayerId,
+            type: type,
+            replacement: replacement,
+            partnerId: partnerId,
+          ),
+        );
+      } on StateError catch (error) {
+        _showInfo(error.message);
+      }
+    }
   }
 
   void _placeActiveCard(int index) {
@@ -853,6 +1234,324 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     _recordActivity(value ? 'You are ready.' : 'You are not ready yet.');
   }
 
+  final ValueNotifier<int> _revision = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _revision.value++;
+  }
+
+  void _showDetails() {
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        bool showPowerUps = false;
+        return StatefulBuilder(
+          builder: (BuildContext context, StateSetter setDialogState) => Dialog(
+            backgroundColor: Colors.transparent,
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 12,
+            ),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 820),
+              decoration: SzlagierTheme.glow(color: SzlagierColors.purple),
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const Icon(
+                        Icons.info_outline,
+                        color: SzlagierColors.pink,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          tr(context, 'Details'),
+                          style: Theme.of(dialogContext).textTheme.titleLarge
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: tr(context, 'Close'),
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: <Widget>[
+                      Semantics(
+                        selected: !showPowerUps,
+                        child: TextButton(
+                          key: const ValueKey<String>('details-overview-tab'),
+                          onPressed: () =>
+                              setDialogState(() => showPowerUps = false),
+                          style: TextButton.styleFrom(
+                            foregroundColor: showPowerUps
+                                ? null
+                                : SzlagierColors.pink,
+                          ),
+                          child: Text(tr(context, 'Details')),
+                        ),
+                      ),
+                      Semantics(
+                        selected: showPowerUps,
+                        child: TextButton(
+                          key: const ValueKey<String>('details-power-ups-tab'),
+                          onPressed: () =>
+                              setDialogState(() => showPowerUps = true),
+                          style: TextButton.styleFrom(
+                            foregroundColor: showPowerUps
+                                ? SzlagierColors.pink
+                                : null,
+                          ),
+                          child: Text(tr(context, 'Power-ups')),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Flexible(
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _revision,
+                      builder: (BuildContext context, int _, Widget? child) =>
+                          SingleChildScrollView(
+                            key: ValueKey<bool>(showPowerUps),
+                            child: showPowerUps
+                                ? Column(
+                                    children: <Widget>[
+                                      for (final PowerUpType type
+                                          in PowerUpType.values)
+                                        Padding(
+                                          key: ValueKey<String>(
+                                            'details-${type.name}',
+                                          ),
+                                          padding: const EdgeInsets.only(
+                                            bottom: 8,
+                                          ),
+                                          child: PowerUpRulesTile(type: type),
+                                        ),
+                                    ],
+                                  )
+                                : _buildDetailsContent(),
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showMyTimeline() {
+    final String playerId = _viewerPlayerId;
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) => SafeArea(
+        child: Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 12,
+          ),
+          child: Container(
+            width: 760,
+            height: 240,
+            padding: const EdgeInsets.all(12),
+            decoration: SzlagierTheme.glow(color: SzlagierColors.purple),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _revision,
+              builder: (BuildContext context, int _, Widget? child) {
+                final PlayerState? player = room.players[playerId];
+                final List<TrackCard> cards = player == null
+                    ? <TrackCard>[]
+                    : (List<TrackCard>.of(player.timeline)..sort(
+                        (TrackCard a, TrackCard b) => a.year.compareTo(b.year),
+                      ));
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                player?.name ??
+                                    tr(context, 'Player left the room.'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (player != null)
+                                Text(
+                                  tr(
+                                    context,
+                                    '{cards} cards • {tokens} tokens',
+                                    args: <String, Object?>{
+                                      'cards': cards.length,
+                                      'tokens': player.tokensCount,
+                                    },
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          icon: const Icon(Icons.close),
+                          label: Text(tr(context, 'Close')),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: player == null
+                          ? const SizedBox.shrink()
+                          : cards.isEmpty
+                          ? Center(
+                              child: Text(
+                                tr(context, 'No cards on your timeline.'),
+                              ),
+                            )
+                          : ListView.builder(
+                              key: const ValueKey<String>('my-timeline-list'),
+                              scrollDirection: Axis.horizontal,
+                              itemCount: cards.length,
+                              itemBuilder: (BuildContext context, int index) {
+                                final TrackCard card = cards[index];
+                                return Container(
+                                  width: 190,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: SzlagierTheme.panel(
+                                    borderColor: SzlagierColors.purple,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: <Widget>[
+                                      Text(
+                                        '${card.year}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .headlineSmall
+                                            ?.copyWith(
+                                              color: SzlagierColors.purple,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        card.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      Text(
+                                        card.artist,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetailsContent() {
+    final List<PlayerState> players = room.players.values.toList(
+      growable: false,
+    );
+    final Widget playersColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _ProgressPanel(players: players, cardsToWin: room.rules.cardsToWin),
+        const SizedBox(height: 12),
+        _PlayersPanel(
+          players: players,
+          viewerId: _viewerPlayerId,
+          onToggleReady: _toggleReady,
+          toggleEnabled: !(_connecting || _actionInFlight),
+        ),
+      ],
+    );
+    final Widget activityColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _NowPlayingPanel(
+          status: room.status,
+          turnPlayerName: room.activePlayer.name,
+          currentTrack: room.currentTrack,
+          syncInfo: _localizedSyncInfo(),
+          roomCode: widget.roomCode,
+          waiting: !_isMyTurn,
+          actionInFlight: _actionInFlight,
+        ),
+        const SizedBox(height: 12),
+        if (room.currentTrack == null &&
+            (room.players.length < 2 ||
+                room.readyPlayersCount < 2)) ...<Widget>[
+          _WaitingForPlayersPanel(
+            playerCount: room.players.length,
+            readyPlayersCount: room.readyPlayersCount,
+          ),
+          const SizedBox(height: 12),
+        ],
+        _PhaseGuidePanel(
+          status: room.status,
+          isMyTurn: _isMyTurn,
+          currentTrackLoaded: room.currentTrack != null,
+          trackPlayed: _hasPlayedCurrentTrack,
+          challengeCount: room.placedTokens.length,
+          readyPlayersCount: room.readyPlayersCount,
+          trackPlaybackPending: _trackPlaybackPending,
+        ),
+        const SizedBox(height: 12),
+        _MatchActivityFeed(entries: _activityFeed),
+      ],
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        if (constraints.maxWidth < 560) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              playersColumn,
+              const SizedBox(height: 16),
+              activityColumn,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(child: playersColumn),
+            const SizedBox(width: 16),
+            Expanded(child: activityColumn),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final PlayerState active = room.activePlayer;
@@ -860,7 +1559,6 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     final List<PlayerState> players = room.players.values.toList(
       growable: false,
     );
-
     final bool controlsLocked = _connecting || _actionInFlight;
     final bool trackLocked = _trackPlaybackPending;
     final bool canStartRound =
@@ -882,270 +1580,519 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
         room.status == GameStatus.playing &&
         room.currentTrack == null &&
         _isMyTurn &&
-        viewer.tokensCount >= 3 &&
+        viewer.tokensCount >= (room.antiqueSaleActive ? 2 : 3) &&
         !controlsLocked;
     final bool canReveal =
         room.canReveal && _isMyTurn && !trackLocked && !controlsLocked;
-    final bool canGuess =
-        room.status == GameStatus.guessing && _isMyTurn && !controlsLocked;
+    final bool showGuessPanel = room.status == GameStatus.guessing && _isMyTurn;
     final bool waitingForPlayers =
         room.currentTrack == null &&
         (room.players.length < 2 || room.readyPlayersCount < 2);
 
+    final Widget statusSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _NowPlayingPanel(
+          status: room.status,
+          turnPlayerName: active.name,
+          currentTrack: room.currentTrack,
+          syncInfo: _localizedSyncInfo(),
+          roomCode: widget.roomCode,
+          waiting: !_isMyTurn,
+          actionInFlight: _actionInFlight,
+        ),
+        const SizedBox(height: 16),
+        if (widget.firebaseReady && !_isRealtime && !_connecting)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: _connectRealtime,
+              child: Text(tr(context, 'Reconnect realtime')),
+            ),
+          ),
+        const SizedBox(height: 8),
+        if (waitingForPlayers) ...<Widget>[
+          _WaitingForPlayersPanel(
+            playerCount: room.players.length,
+            readyPlayersCount: room.readyPlayersCount,
+          ),
+          const SizedBox(height: 12),
+        ],
+        _PhaseGuidePanel(
+          status: room.status,
+          isMyTurn: _isMyTurn,
+          currentTrackLoaded: room.currentTrack != null,
+          trackPlayed: _hasPlayedCurrentTrack,
+          challengeCount: room.placedTokens.length,
+          readyPlayersCount: room.readyPlayersCount,
+          trackPlaybackPending: trackLocked,
+        ),
+      ],
+    );
+    final Widget timelineSection = _buildTimelineArea(active);
+    final List<Widget> actionButtons = <Widget>[
+      if (room.rules.enablePowerUps && room.matchStarted)
+        OutlinedButton.icon(
+          onPressed: _showPowerUps,
+          icon: const Icon(Icons.bolt),
+          label: Text(
+            tr(
+              context,
+              'Power-ups ({count})',
+              args: <String, Object?>{'count': viewer.powerUps.length},
+            ),
+          ),
+        ),
+      if (!_isMyTurn && room.players.containsKey(_viewerPlayerId))
+        OutlinedButton.icon(
+          onPressed: _showMyTimeline,
+          icon: const Icon(Icons.timeline),
+          label: Text(
+            tr(
+              context,
+              'My timeline ({count})',
+              args: <String, Object?>{'count': viewer.timeline.length},
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: SzlagierColors.purple,
+            side: const BorderSide(color: SzlagierColors.purple),
+          ),
+        ),
+      FilledButton(
+        onPressed: canStartRound
+            ? _startRound
+            : canOpenCurrentTrack
+            ? () => _openTrackPlayer(room.currentTrack!)
+            : null,
+        child: Text(tr(context, 'Play track')),
+      ),
+      OutlinedButton(
+        onPressed: canSkip ? _skipTrack : null,
+        child: Text(tr(context, 'Skip (-1 token)')),
+      ),
+      OutlinedButton(
+        onPressed: canBuy ? _buyCard : null,
+        child: Text(
+          tr(
+            context,
+            room.antiqueSaleActive
+                ? 'Buy card (-2 tokens)'
+                : 'Buy card (-3 tokens)',
+          ),
+        ),
+      ),
+      FilledButton.tonal(
+        onPressed: canReveal ? _revealRound : null,
+        child: Text(tr(context, 'Reveal card')),
+      ),
+      if (room.status == GameStatus.guessReview &&
+          !_isMyTurn &&
+          !room.guessApprovals.containsKey(_viewerPlayerId)) ...<Widget>[
+        FilledButton.tonal(
+          style: FilledButton.styleFrom(
+            backgroundColor: SzlagierColors.acceptance,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => _reviewGuess(true),
+          child: Text(tr(context, 'Accept guess')),
+        ),
+        OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: SzlagierColors.rejection,
+            side: const BorderSide(color: SzlagierColors.rejection),
+          ),
+          onPressed: () => _reviewGuess(false),
+          child: Text(tr(context, 'Reject guess')),
+        ),
+      ],
+      if (room.status == GameStatus.challenging &&
+          !_isMyTurn &&
+          !room.vinylShieldActive &&
+          !room.hasRespondedToChallenge(_viewerPlayerId))
+        OutlinedButton(
+          onPressed: _challengeActionsBlocked ? null : _passChallenge,
+          child: Text(tr(context, 'Pass')),
+        ),
+    ];
+    final Widget actionsSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          tr(context, 'Round actions'),
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+          child: Wrap(spacing: 8, runSpacing: 8, children: actionButtons),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            children: <Widget>[
+              Text(
+                tr(
+                  context,
+                  'Your tokens: {count}',
+                  args: <String, Object?>{'count': viewer.tokensCount},
+                ),
+                style: const TextStyle(color: SzlagierColors.token),
+              ),
+              Text(
+                tr(
+                  context,
+                  'Ready players: {count}/2 required',
+                  args: <String, Object?>{'count': room.readyPlayersCount},
+                ),
+              ),
+              Text(
+                tr(
+                  context,
+                  'Status: {status}',
+                  args: <String, Object?>{
+                    'status': tr(context, room.status.name),
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final Widget hudSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _ProgressPanel(players: players, cardsToWin: room.rules.cardsToWin),
+        const SizedBox(height: 12),
+        _PlayersPanel(
+          players: players,
+          viewerId: _viewerPlayerId,
+          onToggleReady: _toggleReady,
+          toggleEnabled: !controlsLocked,
+        ),
+      ],
+    );
+    final Widget infoSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (room.vinylShieldActive)
+          Text(tr(context, 'Challenges are blocked by the vinyl shield.')),
+        if (room.duetPartnerId != null &&
+            room.players[room.duetPartnerId] != null)
+          Text(
+            tr(
+              context,
+              'Duet partner: {name}',
+              args: <String, Object?>{
+                'name': room.players[room.duetPartnerId]!.name,
+              },
+            ),
+          ),
+        if (!_isMyTurn)
+          Text(
+            tr(
+              context,
+              'Waiting for {name} to finish turn...',
+              args: <String, Object?>{'name': room.activePlayer.name},
+            ),
+          ),
+        if (!_isMyTurn &&
+            room.status == GameStatus.challenging &&
+            !room.vinylShieldActive)
+          _ChallengeHint(
+            tokens: viewer.tokensCount,
+            hasResponded: room.hasRespondedToChallenge(_viewerPlayerId),
+            allowWithoutTokens: room.rules.allowChallengeWithoutTokens,
+          ),
+        const SizedBox(height: 12),
+        if (room.status == GameStatus.guessReview)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  tr(
+                    context,
+                    '{name} submitted this guess:',
+                    args: <String, Object?>{'name': active.name},
+                  ),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr(
+                    context,
+                    'Title: {value}',
+                    args: <String, Object?>{'value': room.guessedTitle ?? '-'},
+                  ),
+                ),
+                Text(
+                  tr(
+                    context,
+                    'Artist: {value}',
+                    args: <String, Object?>{'value': room.guessedArtist ?? '-'},
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr(
+                    context,
+                    'Vote whether the guess matches the revealed card.',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr(
+                    context,
+                    'Correct title: {value}',
+                    args: <String, Object?>{
+                      'value': room.currentTrack?.title ?? '-',
+                    },
+                  ),
+                ),
+                Text(
+                  tr(
+                    context,
+                    'Correct artist: {value}',
+                    args: <String, Object?>{
+                      'value': room.currentTrack?.artist ?? '-',
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (_guessFeedback != null) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            _guessFeedback!,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final bool wide = MediaQuery.sizeOf(context).width >= 700;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Schlagier - Virtual Table'),
+        toolbarHeight: wide ? 44 : null,
+        title: Text(
+          '${tr(context, 'Schlagier')} - ${tr(context, 'Virtual table')}',
+        ),
         actions: <Widget>[
+          TextButton.icon(
+            onPressed: _showDetails,
+            icon: const Icon(Icons.info_outline),
+            label: Text(tr(context, 'Details')),
+            style: TextButton.styleFrom(foregroundColor: SzlagierColors.pink),
+          ),
           TextButton(
             onPressed: _actionInFlight ? null : _leaveTable,
-            child: const Text('Leave table'),
+            child: Text(tr(context, 'Leave table')),
           ),
         ],
       ),
+      bottomSheet: showGuessPanel
+          ? _GuessPanel(
+              artistController: _artistGuessController,
+              titleController: _titleGuessController,
+              enabled: !controlsLocked,
+              allowSingleGuess: room.amnestyActive,
+              onSubmit: _submitGuess,
+              onSkip: _skipGuess,
+            )
+          : null,
       body: SafeArea(
-        child: SingleChildScrollView(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 250),
-              child: Column(
-                key: ValueKey<String>(
-                  '${room.status.name}-${room.currentTrack?.id ?? 'idle'}-${room.readyPlayersCount}',
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final Key contentKey = ValueKey<String>(
+              '${room.status.name}-${room.currentTrack?.id ?? 'idle'}-${room.readyPlayersCount}',
+            );
+            if (constraints.maxWidth < 700) {
+              return SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: Column(
+                      key: contentKey,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        statusSection,
+                        const SizedBox(height: 12),
+                        timelineSection,
+                        const SizedBox(height: 16),
+                        actionsSection,
+                        const SizedBox(height: 16),
+                        hudSection,
+                        const SizedBox(height: 12),
+                        infoSection,
+                        const SizedBox(height: 12),
+                        _MatchActivityFeed(entries: _activityFeed),
+                      ],
+                    ),
+                  ),
                 ),
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  _NowPlayingPanel(
-                    status: room.status,
-                    turnPlayerName: active.name,
-                    currentTrack: room.currentTrack,
-                    syncInfo: _syncInfo,
-                    roomCode: widget.roomCode,
-                    waiting: !_isMyTurn,
-                    actionInFlight: _actionInFlight,
-                  ),
-                  const SizedBox(height: 16),
-                  if (widget.firebaseReady && !_isRealtime && !_connecting)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: OutlinedButton(
-                        onPressed: _connectRealtime,
-                        child: const Text('Reconnect realtime'),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  if (waitingForPlayers) ...<Widget>[
-                    _WaitingForPlayersPanel(
-                      playerCount: room.players.length,
-                      readyPlayersCount: room.readyPlayersCount,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  _PhaseGuidePanel(
-                    status: room.status,
-                    isMyTurn: _isMyTurn,
-                    currentTrackLoaded: room.currentTrack != null,
-                    trackPlayed: _hasPlayedCurrentTrack,
-                    challengeCount: room.placedTokens.length,
-                    readyPlayersCount: room.readyPlayersCount,
-                    trackPlaybackPending: trackLocked,
-                  ),
-                  const SizedBox(height: 12),
-                  _buildTimelineArea(active),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Round actions',
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                    child: Wrap(
+              );
+            }
+            final double bottomPad = showGuessPanel ? 140 : 12;
+            final double timelineHeight =
+                (constraints.maxHeight - 170 - bottomPad).clamp(170.0, 460.0);
+            return SingleChildScrollView(
+              child: Padding(
+                key: contentKey,
+                padding: EdgeInsets.fromLTRB(12, 8, 12, bottomPad),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Wrap(
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: <Widget>[
-                        FilledButton(
-                          onPressed: canStartRound
-                              ? _startRound
-                              : canOpenCurrentTrack
-                              ? () => _openTrackPlayer(room.currentTrack!)
-                              : null,
-                          child: Text(
-                            canOpenCurrentTrack && !canStartRound
-                                ? 'Play track'
-                                : 'Play track',
+                        Text(
+                          _isMyTurn
+                              ? tr(context, 'Your turn')
+                              : tr(
+                                  context,
+                                  '{name} is playing',
+                                  args: <String, Object?>{'name': active.name},
+                                ),
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                color: _isMyTurn ? SzlagierColors.pink : null,
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                        Chip(
+                          label: Text(
+                            tr(
+                              context,
+                              'Status: {status}',
+                              args: <String, Object?>{
+                                'status': tr(context, room.status.name),
+                              },
+                            ),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Chip(
+                          label: Text(
+                            tr(
+                              context,
+                              'Tokens: {count}',
+                              args: <String, Object?>{
+                                'count': viewer.tokensCount,
+                              },
+                            ),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                          labelStyle: const TextStyle(
+                            color: SzlagierColors.token,
                           ),
                         ),
-                        OutlinedButton(
-                          onPressed: canSkip ? _skipTrack : null,
-                          child: const Text('Skip (-1 token)'),
-                        ),
-                        OutlinedButton(
-                          onPressed: canBuy ? _buyCard : null,
-                          child: const Text('Buy card (-3 tokens)'),
-                        ),
-                        FilledButton.tonal(
-                          onPressed: canReveal ? _revealRound : null,
-                          child: const Text('Reveal card'),
-                        ),
-                        if (canGuess) ...<Widget>[
+                        if (waitingForPlayers)
+                          Text(tr(context, 'Waiting for players'))
+                        else
+                          _PhaseGuidePanel(
+                            compact: true,
+                            status: room.status,
+                            isMyTurn: _isMyTurn,
+                            currentTrackLoaded: room.currentTrack != null,
+                            trackPlayed: _hasPlayedCurrentTrack,
+                            challengeCount: room.placedTokens.length,
+                            readyPlayersCount: room.readyPlayersCount,
+                            trackPlaybackPending: trackLocked,
+                          ),
+                        if (waitingForPlayers)
                           FilledButton.tonal(
-                            onPressed: _submitGuess,
-                            child: const Text('Submit guess'),
-                          ),
-                          OutlinedButton(
-                            onPressed: _skipGuess,
-                            child: const Text('Skip guess'),
-                          ),
-                        ],
-                        if (room.status == GameStatus.guessReview &&
-                            !_isMyTurn &&
-                            !room.guessApprovals.containsKey(
-                              _viewerPlayerId,
-                            )) ...<Widget>[
-                          FilledButton.tonal(
-                            onPressed: () => _reviewGuess(true),
-                            child: const Text('Accept guess'),
-                          ),
-                          OutlinedButton(
-                            onPressed: () => _reviewGuess(false),
-                            child: const Text('Reject guess'),
-                          ),
-                        ],
-                        if (room.status == GameStatus.challenging &&
-                            !_isMyTurn &&
-                            !room.hasRespondedToChallenge(_viewerPlayerId))
-                          OutlinedButton(
-                            onPressed: _challengeActionsBlocked
+                            onPressed: controlsLocked
                                 ? null
-                                : _passChallenge,
-                            child: const Text('Pass'),
+                                : () => _toggleReady(!viewer.isReady),
+                            child: Text(
+                              viewer.isReady
+                                  ? tr(
+                                      context,
+                                      'Ready ({count}/2)',
+                                      args: <String, Object?>{
+                                        'count': room.readyPlayersCount,
+                                      },
+                                    )
+                                  : tr(
+                                      context,
+                                      'I am ready ({count}/2)',
+                                      args: <String, Object?>{
+                                        'count': room.readyPlayersCount,
+                                      },
+                                    ),
+                            ),
+                          ),
+                        if (widget.firebaseReady &&
+                            !_isRealtime &&
+                            !_connecting)
+                          TextButton(
+                            onPressed: _connectRealtime,
+                            child: Text(tr(context, 'Reconnect realtime')),
                           ),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  _ProgressPanel(players: players),
-                  const SizedBox(height: 16),
-                  _PlayersPanel(
-                    players: players,
-                    viewerId: _viewerPlayerId,
-                    onToggleReady: _toggleReady,
-                    toggleEnabled: !controlsLocked,
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Wrap(
-                      spacing: 16,
-                      runSpacing: 8,
-                      children: <Widget>[
-                        Text('Your tokens: ${viewer.tokensCount}'),
-                        Text('Ready players: ${room.readyPlayersCount}/2'),
-                        Text('Status: ${room.status.name}'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (!_isMyTurn)
-                    Text(
-                      'Waiting for ${room.activePlayer.name} to finish turn...',
-                    ),
-                  if (!_isMyTurn && room.status == GameStatus.challenging)
-                    _ChallengeHint(
-                      tokens: viewer.tokensCount,
-                      hasResponded: room.hasRespondedToChallenge(
-                        _viewerPlayerId,
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  if (canGuess) ...<Widget>[
-                    const Text(
-                      'Guess the artist and title for +1 token, or skip to move to challenges.',
-                    ),
+                    const SizedBox(height: 4),
+                    _buildTimelineArea(active, height: timelineHeight),
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: _artistGuessController,
-                      decoration: const InputDecoration(
-                        labelText: 'Artist',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _titleGuessController,
-                      decoration: const InputDecoration(
-                        labelText: 'Title',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ],
-                  if (room.status == GameStatus.guessReview)
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.secondaryContainer,
-                        borderRadius: BorderRadius.circular(12),
+                      padding: const EdgeInsets.all(10),
+                      decoration: SzlagierTheme.glow(
+                        color: SzlagierColors.purple,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            '${active.name} submitted this guess:',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text('Title: ${room.guessedTitle ?? '-'}'),
-                          Text('Artist: ${room.guessedArtist ?? '-'}'),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Vote whether the guess matches the revealed card.',
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Correct title: ${room.currentTrack?.title ?? '-'}',
-                          ),
-                          Text(
-                            'Correct artist: ${room.currentTrack?.artist ?? '-'}',
-                          ),
-                        ],
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: actionButtons,
                       ),
                     ),
-                  if (_guessFeedback != null) ...<Widget>[
                     const SizedBox(height: 8),
-                    Text(
-                      _guessFeedback!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    infoSection,
                   ],
-                  const SizedBox(height: 12),
-                  _MatchActivityFeed(entries: _activityFeed),
-                ],
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildTimelineArea(PlayerState active) {
+  Widget _buildTimelineArea(PlayerState active, {double? height}) {
+    final bool roomy = height != null;
     final List<Widget> tape = <Widget>[];
     final bool showPlacement =
         room.status == GameStatus.challenging && room.timeLocation != null;
@@ -1165,9 +2112,11 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       final bool canChallengeHere =
           showPlacement &&
           !_isMyTurn &&
+          !room.vinylShieldActive &&
           !room.hasRespondedToChallenge(_viewerPlayerId) &&
           !_challengeActionsBlocked &&
-          _viewer.tokensCount >= 1 &&
+          (_viewer.tokensCount >= 1 ||
+              room.rules.allowChallengeWithoutTokens) &&
           openChallengeSlots.contains(i);
       final List<String> challengerNames = room.placedTokens
           .where((PlacedToken token) => token.targetIndex == i)
@@ -1181,7 +2130,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
             backgroundColor: Theme.of(context).colorScheme.primaryContainer,
           ),
           onPressed: null,
-          child: const Text('Placed here'),
+          child: Text(tr(context, 'Placed here')),
         );
       } else if (canChallengeHere) {
         slotButton = FilledButton(
@@ -1190,7 +2139,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
             foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
           ),
           onPressed: () => _placeChallengeToken(i),
-          child: const Text('Challenge here'),
+          child: Text(tr(context, 'Challenge here')),
         );
       } else {
         slotButton = FilledButton.tonal(
@@ -1199,25 +2148,26 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
         );
       }
 
+      final Widget slotColumn = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          slotButton,
+          for (final String name in challengerNames)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Chip(
+                label: Text(name, style: const TextStyle(fontSize: 11)),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+        ],
+      );
       tape.add(
         Padding(
           key: ValueKey<String>('slot-$i'),
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              slotButton,
-              for (final String name in challengerNames)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Chip(
-                    label: Text(name, style: const TextStyle(fontSize: 11)),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-            ],
-          ),
+          child: roomy ? Center(child: slotColumn) : slotColumn,
         ),
       );
 
@@ -1225,21 +2175,28 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
         final TrackCard card = active.timeline[i];
         tape.add(
           Container(
-            width: 170,
+            width: roomy ? 200 : 170,
             padding: const EdgeInsets.all(10),
             margin: const EdgeInsets.symmetric(horizontal: 4),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
+                color: roomy
+                    ? SzlagierColors.purple
+                    : Theme.of(context).colorScheme.outlineVariant,
               ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: roomy
+                  ? MainAxisAlignment.center
+                  : MainAxisAlignment.start,
               children: <Widget>[
                 Text(
                   '${card.year}',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: roomy
+                      ? Theme.of(context).textTheme.headlineMedium
+                      : Theme.of(context).textTheme.titleMedium,
                 ),
                 const SizedBox(height: 6),
                 Text(card.title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -1255,15 +2212,134 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          'Active timeline: ${active.name}',
+          tr(
+            context,
+            'Active timeline: {name}',
+            args: <String, Object?>{'name': active.name},
+          ),
           style: Theme.of(context).textTheme.titleLarge,
         ),
+        if (_isMyTurn && room.goldenDecadeSplitIndex != null)
+          Text(
+            tr(
+              context,
+              room.goldenDecadeIsBeforeSplit
+                  ? 'Hint: at or before {year}'
+                  : 'Hint: after {year}',
+              args: <String, Object?>{
+                'year': active.timeline[room.goldenDecadeSplitIndex!].year,
+              },
+            ),
+          ),
         const SizedBox(height: 8),
         SizedBox(
-          height: 160,
+          height: height ?? 160,
           child: ListView(scrollDirection: Axis.horizontal, children: tape),
         ),
       ],
+    );
+  }
+}
+
+class _GuessPanel extends StatelessWidget {
+  const _GuessPanel({
+    required this.artistController,
+    required this.titleController,
+    required this.enabled,
+    required this.allowSingleGuess,
+    required this.onSubmit,
+    required this.onSkip,
+  });
+
+  final TextEditingController artistController;
+  final TextEditingController titleController;
+  final bool enabled;
+  final bool allowSingleGuess;
+  final VoidCallback onSubmit;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    final double availableHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom -
+        MediaQuery.paddingOf(context).top -
+        kToolbarHeight;
+    return Material(
+      color: SzlagierColors.panel,
+      elevation: 16,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: max(80, availableHeight)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  tr(
+                    context,
+                    allowSingleGuess
+                        ? 'Guess the title or artist (+1 token)'
+                        : 'Guess the title (+1 token)',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: artistController,
+                  enabled: enabled,
+                  decoration: InputDecoration(labelText: tr(context, 'Artist')),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: titleController,
+                  enabled: enabled,
+                  decoration: InputDecoration(labelText: tr(context, 'Title')),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: SzlagierColors.acceptance,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 52),
+                        ),
+                        onPressed: enabled ? onSubmit : null,
+                        child: FittedBox(
+                          child: Text(tr(context, 'Submit guess')),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: const Color(0xFF4B5563),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 52),
+                        ),
+                        onPressed: enabled ? onSkip : null,
+                        child: FittedBox(
+                          child: Text(tr(context, 'Skip guess')),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1290,14 +2366,31 @@ class _WaitingForPlayersPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            'Waiting for players',
+            tr(context, 'Waiting for players'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 6),
-          Text('Players joined: $playerCount'),
-          Text('Players ready: $readyPlayersCount / 2 needed'),
+          Text(
+            tr(
+              context,
+              'Players joined: {count}',
+              args: <String, Object?>{'count': playerCount},
+            ),
+          ),
+          Text(
+            tr(
+              context,
+              'Players ready: {count} / 2 needed',
+              args: <String, Object?>{'count': readyPlayersCount},
+            ),
+          ),
           const SizedBox(height: 6),
-          const Text('The table unlocks once at least two players are ready.'),
+          Text(
+            tr(
+              context,
+              'The table unlocks once at least two players are ready.',
+            ),
+          ),
         ],
       ),
     );
@@ -1322,12 +2415,12 @@ class _MatchActivityFeed extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            'Match activity',
+            tr(context, 'Match activity'),
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
           if (entries.isEmpty)
-            const Text('No match activity yet.')
+            Text(tr(context, 'No match activity yet.'))
           else
             for (final String entry in entries)
               Padding(
@@ -1366,21 +2459,12 @@ class _NowPlayingPanel extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: isYourTurn
-            ? const Color(0xFF3A1D16)
-            : colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isYourTurn ? colors.primary : colors.outlineVariant,
-          width: isYourTurn ? 2 : 1,
-        ),
-      ),
+      decoration: isYourTurn ? SzlagierTheme.glow() : SzlagierTheme.panel(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            waiting ? 'Waiting for turn' : 'Your turn',
+            tr(context, waiting ? 'Waiting for turn' : 'Your turn'),
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
               color: isYourTurn ? colors.primary : colors.onSurface,
               fontWeight: FontWeight.w800,
@@ -1389,8 +2473,12 @@ class _NowPlayingPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             waiting
-                ? '$turnPlayerName is playing now'
-                : 'You control this round',
+                ? tr(
+                    context,
+                    '{name} is playing now',
+                    args: <String, Object?>{'name': turnPlayerName},
+                  )
+                : tr(context, 'You control this round'),
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -1398,28 +2486,55 @@ class _NowPlayingPanel extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             currentTrack == null
-                ? 'No hidden track loaded yet.'
-                : 'Hidden track is loaded and ready for this round.',
+                ? tr(context, 'No hidden track loaded yet.')
+                : tr(
+                    context,
+                    'Hidden track is loaded and ready for this round.',
+                  ),
           ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: <Widget>[
-              Chip(label: Text('Turn: $turnPlayerName')),
-              Chip(label: Text('Phase: ${status.name}')),
-              Chip(label: Text('Room: $roomCode')),
+              Chip(
+                label: Text(
+                  tr(
+                    context,
+                    'Turn: {name}',
+                    args: <String, Object?>{'name': turnPlayerName},
+                  ),
+                ),
+              ),
+              Chip(
+                label: Text(
+                  tr(
+                    context,
+                    'Phase: {status}',
+                    args: <String, Object?>{'status': tr(context, status.name)},
+                  ),
+                ),
+              ),
+              Chip(
+                label: Text(
+                  tr(
+                    context,
+                    'Room: {code}',
+                    args: <String, Object?>{'code': roomCode},
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Text(syncInfo, style: TextStyle(color: colors.onSurfaceVariant)),
           if (waiting) ...<Widget>[
             const SizedBox(height: 6),
-            const Text('Observer mode: waiting for your turn.'),
+            Text(tr(context, 'Observer mode: waiting for your turn.')),
           ],
           if (actionInFlight) ...<Widget>[
             const SizedBox(height: 6),
-            const Text('Syncing action with server...'),
+            Text(tr(context, 'Syncing action with server...')),
           ],
         ],
       ),
@@ -1436,6 +2551,7 @@ class _PhaseGuidePanel extends StatelessWidget {
     required this.challengeCount,
     required this.readyPlayersCount,
     required this.trackPlaybackPending,
+    this.compact = false,
   });
 
   final GameStatus status;
@@ -1445,6 +2561,7 @@ class _PhaseGuidePanel extends StatelessWidget {
   final int challengeCount;
   final int readyPlayersCount;
   final bool trackPlaybackPending;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -1500,6 +2617,15 @@ class _PhaseGuidePanel extends StatelessWidget {
       ),
     };
 
+    if (compact) {
+      return Text(
+        tr(context, copy.title),
+        style: Theme.of(
+          context,
+        ).textTheme.titleSmall?.copyWith(color: SzlagierColors.purple),
+      );
+    }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -1510,12 +2636,21 @@ class _PhaseGuidePanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(copy.title, style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            tr(context, copy.title),
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
-          Text(copy.body),
+          Text(tr(context, copy.body)),
           if (status == GameStatus.challenging) ...<Widget>[
             const SizedBox(height: 8),
-            Text('Challenges placed: $challengeCount'),
+            Text(
+              tr(
+                context,
+                'Challenges placed: {count}',
+                args: <String, Object?>{'count': challengeCount},
+              ),
+            ),
           ],
         ],
       ),
@@ -1546,126 +2681,282 @@ class _RoundOutcome {
 }
 
 class _RoundOutcomeCard extends StatelessWidget {
-  const _RoundOutcomeCard({required this.summary, required this.outcome});
+  const _RoundOutcomeCard({
+    required this.summary,
+    required this.outcome,
+    this.horizontal = false,
+  });
 
   final String summary;
   final _RoundOutcome? outcome;
+  final bool horizontal;
 
-  @override
-  Widget build(BuildContext context) {
-    if (outcome == null) {
-      return Text(summary);
-    }
-
-    final List<TrackCard> displayedTimeline = List<TrackCard>.of(
-      outcome!.timeline,
-    )..insert(outcome!.correctIndex, outcome!.track);
-    final bool placementCorrect = GameRoom.isValidTrackPlacement(
-      outcome!.timeline,
-      outcome!.guessedIndex,
-      outcome!.track.year,
-    );
-    final Color resultColor = placementCorrect
-        ? Colors.greenAccent
-        : Colors.redAccent;
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(summary),
-        const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: resultColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: resultColor.withValues(alpha: 0.65)),
-          ),
-          child: Row(
+  Widget _vinyl(BuildContext context, _RoundOutcome result, double maxSize) {
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxSize),
+      child: AspectRatio(
+        aspectRatio: 1,
+        child: Container(
+          decoration: SzlagierTheme.glow(color: SzlagierColors.purple),
+          child: Stack(
+            alignment: Alignment.center,
             children: <Widget>[
-              Icon(
-                placementCorrect
-                    ? Icons.check_circle_rounded
-                    : Icons.cancel_rounded,
-                color: resultColor,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  placementCorrect
-                      ? 'Placed correctly'
-                      : 'Placement was incorrect',
-                  style: TextStyle(
-                    color: resultColor,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 16,
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const RadialGradient(
+                      colors: <Color>[
+                        SzlagierColors.purple,
+                        Color(0xFF26233A),
+                        Color(0xFF080B13),
+                      ],
+                      stops: <double>[0.1, 0.13, 1],
+                    ),
+                    border: Border.all(color: SzlagierColors.border, width: 3),
                   ),
+                ),
+              ),
+              Text(
+                '${result.track.year}',
+                style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  shadows: const <Shadow>[
+                    Shadow(color: Colors.black, blurRadius: 10),
+                  ],
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final _RoundOutcome? result = outcome;
+    if (result == null) {
+      return Text(summary, textAlign: TextAlign.center);
+    }
+
+    final List<TrackCard> displayedTimeline = List<TrackCard>.of(
+      result.timeline,
+    )..insert(result.correctIndex, result.track);
+    final bool placementCorrect = GameRoom.isValidTrackPlacement(
+      result.timeline,
+      result.guessedIndex,
+      result.track.year,
+    );
+    final Color resultColor = placementCorrect
+        ? SzlagierColors.acceptance
+        : SzlagierColors.rejection;
+    final TextAlign align = horizontal ? TextAlign.start : TextAlign.center;
+    final CrossAxisAlignment cross = horizontal
+        ? CrossAxisAlignment.start
+        : CrossAxisAlignment.center;
+
+    final Widget badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: resultColor.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(color: resultColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(
+            placementCorrect
+                ? Icons.check_circle_rounded
+                : Icons.cancel_rounded,
+            color: resultColor,
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              tr(
+                context,
+                placementCorrect
+                    ? 'Placed correctly'
+                    : 'Placement was incorrect',
+              ),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: resultColor, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final List<Widget> details = <Widget>[
+      Text(
+        result.track.title,
+        textAlign: align,
+        style: Theme.of(
+          context,
+        ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        result.track.artist,
+        textAlign: align,
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      if (result.guessedTitle != null ||
+          result.guessedArtist != null) ...<Widget>[
         const SizedBox(height: 12),
         Text(
-          outcome!.track.title,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          outcome!.track.artist,
+          tr(context, 'Player guess'),
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 4),
-        Text('Year: ${outcome!.track.year}'),
-        if (outcome!.guessedTitle != null ||
-            outcome!.guessedArtist != null) ...<Widget>[
-          const SizedBox(height: 12),
-          Text('Player guess', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text('Title: ${outcome!.guessedTitle ?? '-'}'),
-          Text('Artist: ${outcome!.guessedArtist ?? '-'}'),
-        ],
-        const SizedBox(height: 10),
         Text(
-          'Placed by ${outcome!.activePlayerName} at slot ${outcome!.guessedIndex}.',
+          tr(
+            context,
+            'Title: {value}',
+            args: <String, Object?>{'value': result.guessedTitle ?? '-'},
+          ),
+          textAlign: align,
         ),
-        Text('Correct slot: ${outcome!.correctIndex}.'),
-        if (outcome!.challengerName != null)
-          Text('Winning challenge: ${outcome!.challengerName}'),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            for (int index = 0; index < displayedTimeline.length; index++)
-              Chip(
-                backgroundColor: index == outcome!.correctIndex
-                    ? placementCorrect
-                          ? Colors.green.shade900
-                          : Colors.red.shade900
-                    : null,
-                label: Text(
-                  '${displayedTimeline[index].title} '
-                  '(${displayedTimeline[index].year})\n'
-                  '${displayedTimeline[index].artist}',
-                ),
+        Text(
+          tr(
+            context,
+            'Artist: {value}',
+            args: <String, Object?>{'value': result.guessedArtist ?? '-'},
+          ),
+          textAlign: align,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          tr(
+            context,
+            'Correct title: {value}',
+            args: <String, Object?>{'value': result.track.title},
+          ),
+          textAlign: align,
+        ),
+        Text(
+          tr(
+            context,
+            'Correct artist: {value}',
+            args: <String, Object?>{'value': result.track.artist},
+          ),
+          textAlign: align,
+        ),
+      ],
+      const SizedBox(height: 10),
+      Text(summary, textAlign: align),
+      Text(
+        tr(
+          context,
+          'Placed by {name} at slot {slot}.',
+          args: <String, Object?>{
+            'name': result.activePlayerName,
+            'slot': result.guessedIndex,
+          },
+        ),
+        textAlign: align,
+      ),
+      Text(
+        tr(
+          context,
+          'Correct slot: {slot}.',
+          args: <String, Object?>{'slot': result.correctIndex},
+        ),
+        textAlign: align,
+      ),
+      if (result.challengerName != null)
+        Text(
+          tr(
+            context,
+            'Winning challenge: {name}',
+            args: <String, Object?>{'name': result.challengerName},
+          ),
+          textAlign: align,
+        ),
+      const SizedBox(height: 10),
+      Wrap(
+        alignment: horizontal ? WrapAlignment.start : WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 6,
+        children: <Widget>[
+          for (int index = 0; index < displayedTimeline.length; index++)
+            Chip(
+              backgroundColor: index == result.correctIndex
+                  ? placementCorrect
+                        ? Colors.green.shade900
+                        : Colors.red.shade900
+                  : null,
+              label: Text(
+                '${displayedTimeline[index].title} '
+                '(${displayedTimeline[index].year})\n'
+                '${displayedTimeline[index].artist}',
               ),
+            ),
+        ],
+      ),
+    ];
+
+    if (horizontal) {
+      return SingleChildScrollView(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SizedBox(
+              width: 190,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[_vinyl(context, result, 190)],
+              ),
+            ),
+            const SizedBox(width: 24),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: cross,
+                children: <Widget>[
+                  Text(
+                    tr(context, 'Round result'),
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  badge,
+                  const SizedBox(height: 12),
+                  ...details,
+                ],
+              ),
+            ),
           ],
         ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: cross,
+      children: <Widget>[
+        badge,
+        const SizedBox(height: 18),
+        _vinyl(context, result, 200),
+        const SizedBox(height: 18),
+        ...details,
       ],
     );
   }
 }
 
 class _ChallengeHint extends StatelessWidget {
-  const _ChallengeHint({required this.tokens, required this.hasResponded});
+  const _ChallengeHint({
+    required this.tokens,
+    required this.hasResponded,
+    required this.allowWithoutTokens,
+  });
 
   final int tokens;
   final bool hasResponded;
+  final bool allowWithoutTokens;
 
   @override
   Widget build(BuildContext context) {
@@ -1677,12 +2968,15 @@ class _ChallengeHint extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Text(
-        hasResponded
-            ? 'You passed on this challenge. Other players may still challenge '
-                  'the placement.'
-            : 'The highlighted "Placed here" slot above is their guess. '
-                  'Tap "Challenge here" on any other open slot in the timeline '
-                  'to bet 1 token that the card belongs there instead. Tokens: $tokens',
+        tr(
+          context,
+          hasResponded
+              ? 'You passed on this challenge. Other players may still challenge the placement.'
+              : allowWithoutTokens
+              ? 'Challenge costs one token if available.'
+              : 'The highlighted "Placed here" slot above is their guess. Tap "Challenge here" on any other open slot in the timeline to bet 1 token that the card belongs there instead. Tokens: {count}',
+          args: <String, Object?>{'count': tokens},
+        ),
       ),
     );
   }
@@ -1714,14 +3008,25 @@ class _PlayersPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text('Players', style: Theme.of(context).textTheme.titleMedium),
+        Text(
+          tr(context, 'Players'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
         for (final PlayerState player in players)
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(player.name),
-            subtitle: Text('Tokens: ${player.tokensCount}'),
-            trailing: Chip(label: Text(player.isReady ? 'Ready' : 'Not ready')),
+            subtitle: Text(
+              tr(
+                context,
+                'Tokens: {count}',
+                args: <String, Object?>{'count': player.tokensCount},
+              ),
+            ),
+            trailing: Chip(
+              label: Text(tr(context, player.isReady ? 'Ready' : 'Not ready')),
+            ),
           ),
         if (viewer != null)
           Row(
@@ -1730,7 +3035,9 @@ class _PlayersPanel extends StatelessWidget {
                 value: viewer.isReady,
                 onChanged: toggleEnabled ? onToggleReady : null,
               ),
-              Text(viewer.isReady ? 'You are ready' : 'Mark as ready'),
+              Text(
+                tr(context, viewer.isReady ? 'You are ready' : 'Mark as ready'),
+              ),
             ],
           ),
       ],
@@ -1739,9 +3046,10 @@ class _PlayersPanel extends StatelessWidget {
 }
 
 class _ProgressPanel extends StatelessWidget {
-  const _ProgressPanel({required this.players});
+  const _ProgressPanel({required this.players, required this.cardsToWin});
 
   final List<PlayerState> players;
+  final int cardsToWin;
 
   @override
   Widget build(BuildContext context) {
@@ -1749,7 +3057,11 @@ class _ProgressPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Text(
-          'Race to 10 cards',
+          tr(
+            context,
+            'Race to {count} cards',
+            args: <String, Object?>{'count': cardsToWin},
+          ),
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 8),
@@ -1758,11 +3070,13 @@ class _ProgressPanel extends StatelessWidget {
             children: <Widget>[
               SizedBox(
                 width: 120,
-                child: Text('${player.name} (${player.timeline.length}/10)'),
+                child: Text(
+                  '${player.name} (${player.timeline.length}/$cardsToWin)',
+                ),
               ),
               Expanded(
                 child: LinearProgressIndicator(
-                  value: (player.timeline.length / 10).clamp(0, 1),
+                  value: (player.timeline.length / cardsToWin).clamp(0, 1),
                 ),
               ),
             ],
@@ -1789,52 +3103,64 @@ class GameSummaryScreen extends StatelessWidget {
     final PlayerState winner = ranking.first;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Game Summary')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Winner: ${winner.name}',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 8),
-            Text('Cards on timeline: ${winner.timeline.length}'),
-            const SizedBox(height: 16),
-            const Text('All timelines'),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ListView.builder(
-                itemCount: ranking.length,
-                itemBuilder: (BuildContext context, int index) {
-                  final PlayerState player = ranking[index];
-                  final String timeline = player.timeline
-                      .map((TrackCard card) => '${card.year} ${card.title}')
-                      .join('  |  ');
-
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text('${player.name} (${player.timeline.length})'),
-                          const SizedBox(height: 6),
-                          Text(timeline.isEmpty ? '-' : timeline),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+      appBar: AppBar(title: Text(tr(context, 'Game Summary'))),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                tr(
+                  context,
+                  'Winner: {name}',
+                  args: <String, Object?>{'name': winner.name},
+                ),
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Back to board'),
-            ),
-          ],
+              const SizedBox(height: 8),
+              Text(
+                tr(
+                  context,
+                  'Cards on timeline: {count}',
+                  args: <String, Object?>{'count': winner.timeline.length},
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(tr(context, 'All timelines')),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: ranking.length,
+                  itemBuilder: (BuildContext context, int index) {
+                    final PlayerState player = ranking[index];
+                    final String timeline = player.timeline
+                        .map((TrackCard card) => '${card.year} ${card.title}')
+                        .join('  |  ');
+
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text('${player.name} (${player.timeline.length})'),
+                            const SizedBox(height: 6),
+                            Text(timeline.isEmpty ? '-' : timeline),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(tr(context, 'Back to board')),
+              ),
+            ],
+          ),
         ),
       ),
     );

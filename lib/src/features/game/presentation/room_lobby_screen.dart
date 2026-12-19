@@ -3,11 +3,14 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/src/core/services/app_services.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/src/features/game/presentation/game_board_screen.dart';
+import 'package:schlagier/src/features/game/presentation/match_settings_dialog.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
+import 'package:schlagier/theme/szlagier_theme.dart';
 
 class RoomLobbyScreen extends StatefulWidget {
   const RoomLobbyScreen({
@@ -39,6 +42,18 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
 
   final List<TrackCard> _drawPile = <TrackCard>[];
   final Random _random = Random.secure();
+
+  String _localizedSyncInfo() {
+    const String prefix = 'Realtime room: ';
+    if (_syncInfo.startsWith(prefix)) {
+      return tr(
+        context,
+        'Realtime room: {code}',
+        args: <String, Object?>{'code': _syncInfo.substring(prefix.length)},
+      );
+    }
+    return tr(context, _syncInfo);
+  }
 
   @override
   void initState() {
@@ -241,7 +256,8 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     } on RoomActionException catch (error) {
       _showInfo(error.message);
     } catch (_) {
-      _showInfo('Could not update ready status.');
+      if (!mounted) return;
+      _showInfo(tr(context, 'Could not update ready status.'));
     } finally {
       if (mounted) {
         setState(() {
@@ -249,6 +265,32 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
         });
       }
     }
+  }
+
+  Future<void> _showMatchSettings(GameRoom room, bool isHost) async {
+    final String? viewerId = _viewerId;
+    if (viewerId == null) return;
+    final FirestoreRoomService? service = _service;
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext context) => MatchSettingsDialog(
+        initialRules: room.rules,
+        canEdit: isHost && !room.matchStarted,
+        roomStream: service?.watchRoom(widget.roomCode),
+        onSave: (GameRulesConfig rules) async {
+          if (service != null) {
+            await service.updateRules(
+              roomCode: widget.roomCode,
+              actorId: viewerId,
+              rules: rules,
+            );
+          } else {
+            room.updateRules(rules);
+            if (mounted) setState(() {});
+          }
+        },
+      ),
+    );
   }
 
   Future<void> _startGame() async {
@@ -287,7 +329,7 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
 
     final String? packId = room.selectedPackId;
     if (packId == null) {
-      _showInfo('Choose a track pack before starting.');
+      _showInfo(tr(context, 'Choose track pack'));
       return;
     }
 
@@ -318,7 +360,8 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     } on RoomActionException catch (error) {
       _showInfo(error.message);
     } catch (_) {
-      _showInfo('Could not start game.');
+      if (!mounted) return;
+      _showInfo(tr(context, 'Could not start game.'));
     } finally {
       if (mounted) {
         setState(() {
@@ -331,6 +374,10 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
   Future<void> _selectTrackPack() async {
     final String? viewerId = _viewerId;
     if (viewerId == null || _actionInFlight) return;
+    if (_service == null) {
+      _showInfo(tr(context, 'Connect to Firebase to choose a track pack.'));
+      return;
+    }
     try {
       final CatalogServiceFactory catalog = AppServices.of(
         context,
@@ -340,7 +387,7 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
       final TrackPack? selected = await showDialog<TrackPack>(
         context: context,
         builder: (BuildContext context) => SimpleDialog(
-          title: const Text('Choose track pack'),
+          title: Text(tr(context, 'Choose track pack')),
           children: packs
               .map(
                 (TrackPack pack) => SimpleDialogOption(
@@ -380,7 +427,7 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     }
 
     if (_service == null) {
-      _goBackToJoin();
+      _goBackToMultiplayerMenu();
       return;
     }
 
@@ -393,11 +440,12 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
       if (!mounted) {
         return;
       }
-      _goBackToJoin();
+      _goBackToMultiplayerMenu();
     } on RoomActionException catch (error) {
       _showInfo(error.message);
     } catch (_) {
-      _showInfo('Could not leave room.');
+      if (!mounted) return;
+      _showInfo(tr(context, 'Could not leave room.'));
     } finally {
       if (mounted) {
         setState(() {
@@ -412,18 +460,21 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('Leave room?'),
-          content: const Text(
-            'You will return to the join screen. The room stays active for the remaining players.',
+          title: Text(tr(context, 'Leave room?')),
+          content: Text(
+            tr(
+              context,
+              'You will return to the multiplayer menu. The room stays active for the remaining players.',
+            ),
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Stay'),
+              child: Text(tr(context, 'Stay')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Leave room'),
+              child: Text(tr(context, 'Leave room')),
             ),
           ],
         );
@@ -469,17 +520,22 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
 
     _lastPresenceNotice = notice;
     _recordActivity(notice);
+    _showInfo(notice);
   }
 
   Future<void> _copyRoomCode() async {
     await Clipboard.setData(ClipboardData(text: widget.roomCode));
     _recordActivity('Room code copied.');
+    if (mounted) {
+      _showInfo(tr(context, 'Room code copied.'));
+    }
   }
 
-  void _goBackToJoin() {
+  void _goBackToMultiplayerMenu() {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => LobbyScreen(firebaseReady: widget.firebaseReady),
+        builder: (_) =>
+            MultiplayerModeScreen(firebaseReady: widget.firebaseReady),
       ),
     );
   }
@@ -488,7 +544,7 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(tr(context, message))));
   }
 
   void _seedActivity(String message) {
@@ -515,8 +571,12 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     final GameRoom? room = _room;
     if (room == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Schlagier - Room Lobby')),
-        body: Center(child: Text(_syncInfo)),
+        appBar: AppBar(
+          title: Text(
+            '${tr(context, 'Schlagier')} - ${tr(context, 'Room lobby')}',
+          ),
+        ),
+        body: SafeArea(child: Center(child: Text(_localizedSyncInfo()))),
       );
     }
 
@@ -525,107 +585,252 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     final PlayerState? viewer = _viewerId == null
         ? null
         : room.players[_viewerId!];
-    final String hostName = room.players[hostId]?.name ?? hostId;
-    final int waitingPlayers = room.players.length - room.readyPlayersCount;
     final bool canToggle = !_actionInFlight && !_connecting;
     final bool canSelectPack =
         isHost &&
         room.readyPlayersCount >= 2 &&
-      room.currentTrack == null &&
+        room.currentTrack == null &&
         !_actionInFlight &&
         !_connecting;
     final bool canStart =
         isHost && room.canStartRound && !_actionInFlight && !_connecting;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Schlagier - Room Lobby'),
-        actions: <Widget>[
-          IconButton(
-            onPressed: _copyRoomCode,
-            tooltip: 'Copy room code',
-            icon: const Icon(Icons.copy_rounded),
+    final bool wide =
+        MediaQuery.sizeOf(context).width >= 600 &&
+        MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
+    final Widget? readyButton = viewer == null
+        ? null
+        : FilledButton.tonalIcon(
+            onPressed: canToggle ? () => _toggleReady(!viewer.isReady) : null,
+            icon: Icon(
+              viewer.isReady
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            label: Text(
+              tr(context, viewer.isReady ? 'Not ready' : 'Mark as ready'),
+            ),
+            style: FilledButton.styleFrom(
+              minimumSize: Size.fromHeight(wide ? 46 : 52),
+            ),
+          );
+    final Widget? startButton = !isHost
+        ? null
+        : FilledButton.icon(
+            onPressed: canStart ? _startGame : null,
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: Text(tr(context, 'Start game')),
+            style: FilledButton.styleFrom(
+              backgroundColor: SzlagierColors.acceptance,
+              foregroundColor: Colors.white,
+              minimumSize: Size.fromHeight(wide ? 46 : 52),
+            ),
+          );
+
+    final Widget codeCard = Container(
+      padding: const EdgeInsets.all(16),
+      decoration: SzlagierTheme.glow(color: SzlagierColors.purple),
+      child: Row(
+        children: <Widget>[
+          const Icon(
+            Icons.confirmation_number_outlined,
+            color: SzlagierColors.pink,
           ),
-          TextButton(
-            onPressed: _actionInFlight ? null : _leaveRoom,
-            child: const Text('Leave room'),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(tr(context, 'Room code')),
+                Text(
+                  widget.roomCode,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: _copyRoomCode,
+            icon: const Icon(Icons.copy_rounded),
+            label: Text(tr(context, 'Copy')),
           ),
         ],
+      ),
+    );
+    final Widget reconnect =
+        widget.firebaseReady && _service == null && !_connecting
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const SizedBox(height: 8),
+              Text(_localizedSyncInfo()),
+              OutlinedButton.icon(
+                onPressed: _reconnectRealtime,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(tr(context, 'Reconnect to room')),
+              ),
+            ],
+          )
+        : const SizedBox.shrink();
+    final Widget packSection = Column(
+      children: <Widget>[
+        Text(
+          tr(context, 'Track pack'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: 200,
+          height: 150,
+          padding: const EdgeInsets.all(16),
+          decoration: SzlagierTheme.glow(),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              const Icon(
+                Icons.album_rounded,
+                size: 48,
+                color: SzlagierColors.purple,
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: Text(
+                  room.selectedPackName ??
+                      tr(context, 'No track pack selected'),
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (isHost) ...<Widget>[
+          const SizedBox(height: 12),
+          FilledButton.tonal(
+            onPressed: canSelectPack ? _selectTrackPack : null,
+            child: Text(
+              room.selectedPackId == null
+                  ? tr(context, 'Choose track pack')
+                  : tr(context, 'Change track pack'),
+            ),
+          ),
+        ],
+      ],
+    );
+    final Widget playersSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          tr(context, 'Players'),
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        for (final PlayerState player in room.players.values)
+          _PlayerLobbyTile(player: player, isHost: player.id == hostId),
+        Text(
+          tr(
+            context,
+            'Ready players: {count}/2 required',
+            args: <String, Object?>{'count': room.readyPlayersCount},
+          ),
+        ),
+      ],
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          '${tr(context, 'Schlagier')} - ${tr(context, 'Room lobby')}',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: _actionInFlight ? null : _leaveRoom,
+            child: Text(tr(context, 'Leave room')),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, wide ? 8 : 16),
+          child: wide
+              ? Row(
+                  children: <Widget>[
+                    if (readyButton != null) Expanded(child: readyButton),
+                    if (readyButton != null && startButton != null)
+                      const SizedBox(width: 12),
+                    if (startButton != null) Expanded(child: startButton),
+                  ],
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    ?readyButton,
+                    if (startButton != null) ...<Widget>[
+                      const SizedBox(height: 8),
+                      startButton,
+                    ],
+                  ],
+                ),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      'Room: ${widget.roomCode}',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: _copyRoomCode,
-                    icon: const Icon(Icons.copy_rounded),
-                    label: const Text('Copy'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(_syncInfo),
-              if (widget.firebaseReady && _service == null && !_connecting) ...<Widget>[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _reconnectRealtime,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Reconnect to room'),
-                ),
-              ],
-              const SizedBox(height: 12),
-              _RoomStatusPanel(
-                hostName: hostName,
-                waitingPlayers: waitingPlayers,
-                readyPlayersCount: room.readyPlayersCount,
-                isHost: isHost,
-                latestEvent: _activityFeed.isEmpty ? null : _activityFeed.first,
-              ),
-              const SizedBox(height: 12),
-              for (final PlayerState player in room.players.values)
-                _PlayerLobbyTile(player: player, isHost: player.id == hostId),
-              if (viewer != null)
-                Row(
+          child: wide
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Switch(
-                      value: viewer.isReady,
-                      onChanged: canToggle ? _toggleReady : null,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          codeCard,
+                          reconnect,
+                          const SizedBox(height: 8),
+                          OutlinedButton.icon(
+                            onPressed: canToggle
+                                ? () => _showMatchSettings(room, isHost)
+                                : null,
+                            icon: const Icon(Icons.tune),
+                            label: Text(tr(context, 'Match settings')),
+                          ),
+                          const SizedBox(height: 16),
+                          Center(child: packSection),
+                        ],
+                      ),
                     ),
-                    Text(viewer.isReady ? 'You are ready' : 'Mark as ready'),
+                    const SizedBox(width: 24),
+                    Expanded(child: playersSection),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    codeCard,
+                    reconnect,
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: canToggle
+                          ? () => _showMatchSettings(room, isHost)
+                          : null,
+                      icon: const Icon(Icons.tune),
+                      label: Text(tr(context, 'Match settings')),
+                    ),
+                    const SizedBox(height: 24),
+                    Center(child: packSection),
+                    const SizedBox(height: 24),
+                    playersSection,
                   ],
                 ),
-              const SizedBox(height: 8),
-              Text('Ready players: ${room.readyPlayersCount}/2 required'),
-              const SizedBox(height: 10),
-              if (room.selectedPackName != null)
-                Text('Track pack: ${room.selectedPackName}'),
-              if (canSelectPack)
-                FilledButton.tonal(
-                  onPressed: _selectTrackPack,
-                  child: Text(
-                    room.selectedPackId == null
-                        ? 'Choose track pack'
-                        : 'Change track pack',
-                  ),
-                ),
-              FilledButton(
-                onPressed: canStart ? _startGame : null,
-                child: Text(isHost ? 'Start game' : 'Only host can start'),
-              ),
-              const SizedBox(height: 12),
-              _ActivityFeed(entries: _activityFeed),
-            ],
-          ),
         ),
       ),
     );
@@ -640,107 +845,45 @@ class _PlayerLobbyTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: CircleAvatar(
-        child: Text(
-          player.name.isEmpty ? '?' : player.name.substring(0, 1).toUpperCase(),
-        ),
-      ),
-      title: Row(
-        children: <Widget>[
-          Flexible(child: Text(player.name)),
-          if (isHost) ...<Widget>[
-            const SizedBox(width: 8),
-            Chip(
-              label: const Text('Host'),
-              visualDensity: VisualDensity.compact,
-            ),
-          ],
-        ],
-      ),
-      subtitle: Text(
-        '${player.timeline.length} cards • ${player.tokensCount} tokens',
-      ),
-      trailing: Chip(label: Text(player.isReady ? 'Ready' : 'Not ready')),
-    );
-  }
-}
-
-class _RoomStatusPanel extends StatelessWidget {
-  const _RoomStatusPanel({
-    required this.hostName,
-    required this.waitingPlayers,
-    required this.readyPlayersCount,
-    required this.isHost,
-    required this.latestEvent,
-  });
-
-  final String hostName;
-  final int waitingPlayers;
-  final int readyPlayersCount;
-  final bool isHost;
-  final String? latestEvent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text('Host: $hostName'),
-          const SizedBox(height: 4),
-          Text('Ready players: $readyPlayersCount'),
-          const SizedBox(height: 4),
-          Text('Waiting players: $waitingPlayers'),
-          const SizedBox(height: 4),
-          Text(
-            isHost ? 'You can start the game.' : 'Waiting for host to start.',
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        leading: CircleAvatar(
+          child: Text(
+            player.name.isEmpty
+                ? '?'
+                : player.name.substring(0, 1).toUpperCase(),
           ),
-          if (latestEvent != null) ...<Widget>[
-            const SizedBox(height: 8),
-            Text('Latest room event: $latestEvent'),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ActivityFeed extends StatelessWidget {
-  const _ActivityFeed({required this.entries});
-
-  final List<String> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text('Room activity', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (entries.isEmpty)
-            const Text('No activity yet.')
-          else
-            for (final String entry in entries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(entry),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(player.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            if (isHost) ...<Widget>[
+              Text(
+                tr(context, 'Host'),
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: SzlagierColors.purple),
               ),
-        ],
+            ],
+          ],
+        ),
+        subtitle: Text(
+          tr(
+            context,
+            '{cards} cards • {tokens} tokens',
+            args: <String, Object?>{
+              'cards': player.timeline.length,
+              'tokens': player.tokensCount,
+            },
+          ),
+        ),
+        trailing: Chip(
+          label: Text(tr(context, player.isReady ? 'Ready' : 'Not ready')),
+        ),
       ),
     );
   }

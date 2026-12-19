@@ -7,13 +7,30 @@ import 'package:schlagier/src/features/music/presentation/qr_scanner_screen.dart
 
 typedef RoomServiceFactory = FirestoreRoomService Function();
 typedef CatalogServiceFactory = MusicCatalogService Function();
-typedef TrackPlayerBuilder = Widget Function(TrackCard card);
+typedef TrackPlayerBuilder =
+    Widget Function(
+      TrackCard card,
+      bool useMidTrack40sClip,
+      int clipExtraSeconds,
+    );
 
-Widget defaultTrackPlayerBuilder(TrackCard card) {
+Widget defaultTrackPlayerBuilder(
+  TrackCard card,
+  bool useMidTrack40sClip,
+  int clipExtraSeconds,
+) {
   final ParsedTrack parsed = MusicParser.parse(card.effectiveQrCodeData ?? '');
   return parsed.provider == MusicProvider.youtube
-      ? MusicPlayerScreen(track: parsed)
-      : QrScannerScreen(track: card);
+      ? MusicPlayerScreen(
+          track: parsed,
+          useMidTrack40sClip: useMidTrack40sClip,
+          clipExtraSeconds: clipExtraSeconds,
+        )
+      : QrScannerScreen(
+          track: card,
+          useMidTrack40sClip: useMidTrack40sClip,
+          clipExtraSeconds: clipExtraSeconds,
+        );
 }
 
 /// Lets the app (and tests) swap the backend services and the track player.

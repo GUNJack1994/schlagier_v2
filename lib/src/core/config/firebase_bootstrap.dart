@@ -8,9 +8,7 @@ import 'package:schlagier/firebase_options.dart';
 
 /// Run with `--dart-define=USE_FIREBASE_EMULATOR=true` to connect to a local
 /// Firebase Emulator Suite (`firebase emulators:start`) instead of production.
-const bool useFirebaseEmulator = bool.fromEnvironment(
-  'USE_FIREBASE_EMULATOR',
-);
+const bool useFirebaseEmulator = bool.fromEnvironment('USE_FIREBASE_EMULATOR');
 
 class FirebaseBootstrap {
   static Future<bool> tryInitialize() async {

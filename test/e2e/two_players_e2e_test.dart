@@ -41,7 +41,7 @@ Future<void> settle(WidgetTester tester) async {
 /// One simulated phone: its own MaterialApp/Navigator and its own signed-in
 /// user, all talking to the shared in-memory Firestore.
 class _Phone {
-  _Phone(this.tester, this.uid, this.name, this.db)
+  _Phone(this.tester, this.uid, this.name, this.db, {this.landscape = false})
     : key = GlobalKey(debugLabel: uid);
 
   final WidgetTester tester;
@@ -49,6 +49,9 @@ class _Phone {
   final String name;
   final FakeFirebaseFirestore db;
   final GlobalKey key;
+  final bool landscape;
+  bool? lastPlaybackUsesClip;
+  int? lastClipExtraSeconds;
 
   Widget build() {
     final MockFirebaseAuth auth = MockFirebaseAuth(
@@ -56,13 +59,17 @@ class _Phone {
       mockUser: MockUser(uid: uid),
     );
     return SizedBox(
-      width: 450,
-      height: 1800,
+      width: landscape ? 800 : 450,
+      height: landscape ? 360 : 1800,
       child: AppServices(
         roomServiceFactory: () =>
             FirestoreRoomService(firestore: db, auth: auth),
         catalogServiceFactory: () => MusicCatalogService(firestore: db),
-        trackPlayerBuilder: (_) => const _FakePlayer(),
+        trackPlayerBuilder: (_, bool useClip, int extraSeconds) {
+          lastPlaybackUsesClip = useClip;
+          lastClipExtraSeconds = extraSeconds;
+          return const _FakePlayer();
+        },
         child: KeyedSubtree(key: key, child: const MyApp(firebaseReady: true)),
       ),
     );
@@ -118,10 +125,12 @@ class _Phone {
   }
 
   Future<void> enterTable(String nickname, String roomCode) async {
+    await tap(text('PLAY ONLINE (VIRTUAL TABLE)'));
+    await tap(text('Join game'));
     final Finder fields = within(find.byType(TextField));
     await tester.enterText(fields.at(0), roomCode);
     await tester.enterText(fields.at(1), nickname);
-    await tap(button('Enter table'));
+    await tap(button('Join room'));
   }
 
   Future<void> dismissRoundResult() async {
@@ -132,9 +141,9 @@ class _Phone {
 }
 
 class _Table {
-  _Table(this.tester, this.db)
-    : alice = _Phone(tester, 'alice', 'Alice', db),
-      bob = _Phone(tester, 'bob', 'Bob', db);
+  _Table(this.tester, this.db, {bool landscape = false})
+    : alice = _Phone(tester, 'alice', 'Alice', db, landscape: landscape),
+      bob = _Phone(tester, 'bob', 'Bob', db, landscape: landscape);
 
   final WidgetTester tester;
   final FakeFirebaseFirestore db;
@@ -185,8 +194,8 @@ class _Table {
   Future<void> joinAndReady() async {
     await alice.enterTable('Alice', _roomCode);
     await bob.enterTable('Bob', _roomCode);
-    await alice.tap(alice.within(find.byType(Switch)));
-    await bob.tap(bob.within(find.byType(Switch)));
+    await alice.tap(alice.button('Mark as ready'));
+    await bob.tap(bob.button('Mark as ready'));
   }
 
   /// Seeds timelines, makes [roundTrack] the only unused card in the pack and
@@ -197,14 +206,18 @@ class _Table {
     required TrackCard roundTrack,
     int aliceTokens = 2,
     int bobTokens = 2,
+    GameRulesConfig? rules,
+    List<TrackCard> extraTracks = const <TrackCard>[],
   }) async {
     await seedCatalog(<TrackCard>[
       ...aliceTimeline,
       ...bobTimeline,
       roundTrack,
+      ...extraTracks,
     ]);
     await joinAndReady();
     await writeRoom((GameRoom room) {
+      if (rules != null) room.updateRules(rules);
       room.selectedPackId = _packId;
       room.selectedPackName = 'E2E Pack';
       room.players['alice']!
@@ -251,7 +264,7 @@ void main() {
   late FakeFirebaseFirestore db;
   late _Table table;
 
-  Future<void> setUpTable(WidgetTester tester) async {
+  Future<void> setUpTable(WidgetTester tester, {bool landscape = false}) async {
     // The test font (Ahem) is much wider than real fonts and causes harmless
     // RenderFlex overflows; every other framework error must still fail.
     final void Function(FlutterErrorDetails)? original = FlutterError.onError;
@@ -262,11 +275,13 @@ void main() {
       original?.call(details);
     };
     addTearDown(() => FlutterError.onError = original);
-    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.physicalSize = landscape
+        ? const Size(1600, 360)
+        : const Size(900, 1800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     db = FakeFirebaseFirestore();
-    table = _Table(tester, db);
+    table = _Table(tester, db, landscape: landscape);
     await table.show();
   }
 
@@ -285,6 +300,267 @@ void main() {
   ];
 
   group('Game setup on two phones', () {
+    testWidgets('power-up preview tracks live inventory changes', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester, landscape: true);
+      await table.startWith(
+        aliceTimeline: aliceBase,
+        bobTimeline: bobBase,
+        roundTrack: _card('preview-power', 2010),
+        rules: const GameRulesConfig(
+          enablePowerUps: true,
+          startingPowerUps: 0,
+          useMidTrack40sClip: true,
+        ),
+      );
+      await table.writeRoom((GameRoom room) {
+        room.players['alice']!.powerUps.add(PowerUpType.bis);
+      });
+      await table.alice.tap(table.alice.button('Play track'));
+      await table.alice.tap(table.alice.within(find.byTooltip('Power-ups')));
+      final Finder owned = table.alice.within(
+        find.byKey(const ValueKey<String>('owned-power-up-0')),
+      );
+      await table.alice.tap(
+        find.descendant(of: owned, matching: find.byIcon(Icons.info_outline)),
+      );
+      final Finder info = table.alice.within(
+        find.byKey(const ValueKey<String>('power-up-info')),
+      );
+      final Finder use = find.descendant(
+        of: info,
+        matching: find.widgetWithText(FilledButton, 'Use'),
+      );
+      expect(table.alice.isEnabled(use), isTrue);
+      await table.writeRoom((GameRoom room) {
+        room.players['alice']!.powerUps.clear();
+      });
+      expect(table.alice.isEnabled(use), isFalse);
+      await table.writeRoom((GameRoom room) {
+        room.players['alice']!.powerUps.add(PowerUpType.bis);
+      });
+      expect(table.alice.isEnabled(use), isTrue);
+      await table.alice.tap(use);
+      expect((await table.room()).clipExtraSeconds, 20);
+      expect((await table.room()).players['alice']!.powerUps, isEmpty);
+    });
+
+    testWidgets(
+      'power-ups synchronize, swap a playing track and extend the clip',
+      (WidgetTester tester) async {
+        await setUpTable(tester);
+        await table.startWith(
+          aliceTimeline: aliceBase,
+          bobTimeline: bobBase,
+          roundTrack: _card('old-power', 2010),
+          extraTracks: <TrackCard>[_card('new-power', 2011)],
+          rules: const GameRulesConfig(
+            enablePowerUps: true,
+            startingPowerUps: 0,
+            useMidTrack40sClip: true,
+          ),
+        );
+        await table.writeRoom((GameRoom room) {
+          room.players['alice']!.powerUps.add(PowerUpType.bis);
+          room.players['bob']!.powerUps.add(PowerUpType.forcedTrackSwap);
+        });
+        await table.alice.tap(table.alice.button('Play track'));
+        expect(table.alice.text('Close player'), findsOneWidget);
+        final String oldTrackId = (await table.room()).currentTrack!.id;
+        await table.bob.tap(table.bob.outlined('Power-ups (1)'));
+        await table.bob.tap(table.bob.button('Use'));
+        expect(
+          (await table.room()).currentTrack!.id,
+          oldTrackId == 'old-power' ? 'new-power' : 'old-power',
+        );
+        expect((await table.room()).players['bob']!.powerUps, isEmpty);
+        expect(table.alice.text('Close player'), findsNothing);
+        await table.alice.tap(table.alice.button('Play track'));
+        await table.alice.tap(table.alice.within(find.byTooltip('Power-ups')));
+        await table.alice.tap(table.alice.button('Use'));
+        expect((await table.room()).clipExtraSeconds, 20);
+        expect(table.alice.lastClipExtraSeconds, 20);
+        await table.alice.tap(table.alice.button('Close player'));
+        await table.bob.tap(table.bob.outlined('Power-ups (0)'));
+        await table.bob.tap(
+          table.bob.text('Shop: random power-up (-2 tokens)'),
+        );
+        expect((await table.room()).players['bob']!.tokensCount, 0);
+        expect((await table.room()).players['bob']!.powerUps.length, 1);
+      },
+    );
+
+    testWidgets('inactive player previews their live timeline in landscape', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester, landscape: true);
+      await table.startWith(
+        aliceTimeline: aliceBase,
+        bobTimeline: _years('b', <int>[
+          2005,
+          1985,
+          1995,
+          1975,
+          2015,
+          1965,
+          2020,
+        ]),
+        roundTrack: _card('preview-round', 2010),
+        bobTokens: 3,
+      );
+      expect(table.alice.text('My timeline (3)'), findsNothing);
+      expect(table.bob.text('My timeline (7)'), findsOneWidget);
+      final List<FlutterErrorDetails> layoutErrors = <FlutterErrorDetails>[];
+      final void Function(FlutterErrorDetails)? previousErrorHandler =
+          FlutterError.onError;
+      FlutterError.onError = layoutErrors.add;
+      addTearDown(() => FlutterError.onError = previousErrorHandler);
+      await table.bob.tap(table.bob.outlined('My timeline (7)'));
+      final Finder dialog = table.bob.within(find.byType(Dialog));
+      expect(dialog, findsOneWidget);
+      Finder inside(Finder finder) =>
+          find.descendant(of: dialog, matching: finder);
+      expect(inside(find.text('Bob')), findsOneWidget);
+      expect(inside(find.text('7 cards • 3 tokens')), findsOneWidget);
+      expect(inside(find.text('Title b2')), findsOneWidget);
+      expect(inside(find.text('Artist b2')), findsOneWidget);
+      expect(inside(find.text('Title a1')), findsNothing);
+      expect(
+        tester.getTopLeft(inside(find.text('1985'))).dx,
+        lessThan(tester.getTopLeft(inside(find.text('1995'))).dx),
+      );
+      final ListView list = tester.widget<ListView>(
+        inside(find.byKey(const ValueKey<String>('my-timeline-list'))),
+      );
+      expect(list.scrollDirection, Axis.horizontal);
+      expect(tester.getRect(dialog).bottom, lessThanOrEqualTo(360));
+      await tester.drag(
+        inside(find.byKey(const ValueKey<String>('my-timeline-list'))),
+        const Offset(-1000, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(inside(find.text('Title b7')), findsOneWidget);
+      await table.writeRoom((GameRoom room) {
+        room.players['bob']!.tokensCount = 1;
+        room.players['bob']!.timeline.clear();
+      });
+      expect(inside(find.text('0 cards • 1 tokens')), findsOneWidget);
+      expect(inside(find.text('No cards on your timeline.')), findsOneWidget);
+      await table.bob.tap(inside(find.text('Close')));
+      expect(dialog, findsNothing);
+      await table.writeRoom((GameRoom room) => room.turnPlayerId = 'bob');
+      expect(table.bob.text('My timeline (0)'), findsNothing);
+      expect(table.alice.text('My timeline (3)'), findsOneWidget);
+      expect(layoutErrors, isEmpty);
+    });
+
+    testWidgets('host changes settings and guest sees them live', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester);
+      await table.alice.enterTable('Alice', _roomCode);
+      await table.bob.enterTable('Bob', _roomCode);
+      await table.bob.tap(table.bob.outlined('Match settings'));
+      expect(
+        table.bob.text('Only the host can change settings.'),
+        findsOneWidget,
+      );
+      final Finder guestCards = table.bob.within(
+        find.byKey(const ValueKey<String>('cards-10')),
+      );
+      expect(
+        tester.widget<DropdownButtonFormField<int>>(guestCards).onChanged,
+        isNull,
+      );
+
+      await table.alice.tap(table.alice.outlined('Match settings'));
+      await table.alice.tap(
+        table.alice.within(find.byKey(const ValueKey<String>('cards-10'))),
+      );
+      await table.alice.tap(table.alice.text('5').last);
+      await table.alice.tap(
+        table.alice.within(find.byKey(const ValueKey<String>('tokens-2'))),
+      );
+      await table.alice.tap(table.alice.text('0').last);
+      await table.alice.tap(
+        table.alice.text('30-second clip starting at 40 seconds'),
+      );
+      await table.alice.tap(table.alice.text('Enable power-ups'));
+      await table.alice.tap(
+        table.alice.within(find.byKey(const ValueKey<String>('powerups-1'))),
+      );
+      await table.alice.tap(table.alice.text('2').last);
+      await table.alice.tap(table.alice.button('Save'));
+      expect((await table.room()).rules.cardsToWin, 5);
+      expect((await table.room()).rules.useMidTrack40sClip, isTrue);
+      expect((await table.room()).rules.enablePowerUps, isTrue);
+      expect((await table.room()).rules.startingPowerUps, 2);
+      expect((await table.room()).players['alice']!.tokensCount, 0);
+      expect((await table.room()).players['bob']!.tokensCount, 0);
+      expect(
+        table.bob.within(find.byKey(const ValueKey<String>('cards-5'))),
+        findsOneWidget,
+      );
+      expect(
+        table.bob.within(find.byKey(const ValueKey<String>('tokens-0'))),
+        findsOneWidget,
+      );
+      final SwitchListTile guestClip = tester.widget<SwitchListTile>(
+        table.bob.within(
+          find.widgetWithText(
+            SwitchListTile,
+            '30-second clip starting at 40 seconds',
+          ),
+        ),
+      );
+      expect(guestClip.value, isTrue);
+      expect(guestClip.onChanged, isNull);
+      expect(
+        table.bob.within(find.byKey(const ValueKey<String>('powerups-2'))),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('clip setting reaches the track player', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester);
+      await table.startWith(
+        aliceTimeline: aliceBase,
+        bobTimeline: bobBase,
+        roundTrack: _card('clip-track', 2010),
+        rules: const GameRulesConfig(useMidTrack40sClip: true),
+      );
+      await table.alice.tap(table.alice.button('Play track'));
+      expect(table.alice.lastPlaybackUsesClip, isTrue);
+    });
+
+    testWidgets('disabled guessing lets a player challenge with no tokens', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester);
+      await table.startWith(
+        aliceTimeline: aliceBase,
+        bobTimeline: bobBase,
+        roundTrack: _card('no-guess', 2010),
+        aliceTokens: 0,
+        bobTokens: 0,
+        rules: const GameRulesConfig(
+          startingTokens: 0,
+          enableTitleArtistGuess: false,
+          allowChallengeWithoutTokens: true,
+        ),
+      );
+      await table.aliceListens();
+      await table.alice.tapSlot(3);
+      expect((await table.room()).status, GameStatus.challenging);
+      expect(table.alice.text('Skip guess'), findsNothing);
+      await table.bob.tapSlot(0);
+      expect((await table.room()).players['bob']!.tokensCount, 0);
+      expect((await table.room()).placedTokens.single.playerId, 'bob');
+    });
+
     testWidgets('players join, pick a pack and start an active game', (
       WidgetTester tester,
     ) async {
@@ -292,15 +568,22 @@ void main() {
       await table.seedCatalog(_years('p', <int>[1970, 1980, 1990, 2000, 2010]));
 
       await table.joinAndReady();
-      expect(table.alice.text('Host: Alice'), findsOneWidget);
-      expect(table.bob.text('Host: Alice'), findsOneWidget);
-      expect(table.bob.text('Ready players: 2'), findsOneWidget);
-      expect(table.bob.text('Only host can start'), findsOneWidget);
+      expect(table.alice.text('Host'), findsOneWidget);
+      expect(table.bob.text('Host'), findsOneWidget);
+      expect(table.bob.text('Ready players: 2/2 required'), findsOneWidget);
+      expect(table.bob.text('Start game'), findsNothing);
+      expect(table.alice.text('Room activity'), findsNothing);
+      expect(table.alice.text('Room code'), findsOneWidget);
       expect(table.alice.isEnabled(table.alice.button('Start game')), isFalse);
 
+      await table.alice.tap(table.alice.button('Not ready'));
+      expect((await table.room()).players['alice']!.isReady, isFalse);
+      await table.alice.tap(table.alice.button('Mark as ready'));
+      expect((await table.room()).players['alice']!.isReady, isTrue);
       await table.alice.tap(table.alice.button('Choose track pack'));
       await table.alice.tap(table.alice.text('E2E Pack'));
-      expect(table.bob.text('Track pack: E2E Pack'), findsOneWidget);
+      expect(table.bob.text('E2E Pack'), findsOneWidget);
+      expect(table.alice.text('Change track pack'), findsOneWidget);
       expect(table.alice.isEnabled(table.alice.button('Start game')), isTrue);
 
       await table.alice.tap(table.alice.button('Start game'));
@@ -712,7 +995,7 @@ void main() {
       await table.alice.tap(table.alice.button('Back to board'));
 
       expect(table.alice.text('Game Summary'), findsNothing);
-      expect(table.alice.text('Phase: gameOver'), findsOneWidget);
+      expect(table.alice.text('Phase: game over'), findsOneWidget);
     });
   });
 }
