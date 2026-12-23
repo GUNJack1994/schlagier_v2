@@ -24,13 +24,17 @@ class _RetryCatalog extends MusicCatalogService {
 }
 
 void main() {
-  testWidgets('local game opens the QR scanner', (tester) async {
+  testWidgets('single-player mode is marked as coming soon', (tester) async {
     await tester.pumpWidget(const MyApp(firebaseReady: false));
     await tester.tap(find.text('LOCAL GAME (ONE PHONE)'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(QrScannerScreen), findsOneWidget);
-    expect(find.text('SCAN A CARD 🎵'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byType(QrScannerScreen), findsNothing);
+    expect(
+      find.text('Coming soon in the full version of the game.'),
+      findsOneWidget,
+    );
+    expect(find.text('BETA'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final Size size in <Size>[
@@ -71,6 +75,12 @@ void main() {
     await tester.tap(find.text('SETTINGS'));
     await tester.pumpAndSettle();
     expect(find.text('Language'), findsOneWidget);
+    expect(
+      find.text(
+        'Some features are still in testing or reserved for the full release.',
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pumpAndSettle();
     await tester.tap(find.text('TRACK PACKS'));

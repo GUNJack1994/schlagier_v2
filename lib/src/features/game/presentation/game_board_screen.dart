@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:schlagier/src/core/services/app_services.dart';
-import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
+import 'package:schlagier/src/core/services/app_services.dart';
+import 'package:schlagier/src/core/widgets/beta_release_widgets.dart';
+import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 import 'package:schlagier/src/features/game/presentation/power_up_presentation.dart';
 import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
@@ -660,7 +662,9 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
               room.rules.useMidTrack40sClip,
               room.clipExtraSeconds,
             ),
-            if (room.rules.enablePowerUps && room.matchStarted)
+            if (BetaFeatureFlags.enablePowerUps &&
+                room.rules.enablePowerUps &&
+                room.matchStarted)
               Positioned(
                 right: 12,
                 top: 4,
@@ -737,6 +741,7 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     if (_connecting ||
         _actionInFlight ||
         !room.matchStarted ||
+        !BetaFeatureFlags.enablePowerUps ||
         !room.rules.enablePowerUps) {
       return false;
     }
@@ -780,6 +785,10 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   }
 
   void _showPowerUps() {
+    if (!BetaFeatureFlags.enablePowerUps) {
+      _showInfo(tr(context, 'Coming soon in the full version of the game.'));
+      return;
+    }
     showDialog<void>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -907,6 +916,10 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     PowerUpType type, {
     required bool allowUse,
   }) async {
+    if (!BetaFeatureFlags.enablePowerUps) {
+      _showInfo(tr(context, 'Coming soon in the full version of the game.'));
+      return;
+    }
     final bool? use = await showDialog<bool>(
       context: panelContext,
       builder: (BuildContext infoContext) => ValueListenableBuilder<int>(
@@ -964,6 +977,10 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   }
 
   void _buyPowerUp() {
+    if (!BetaFeatureFlags.enablePowerUps) {
+      _showInfo(tr(context, 'Coming soon in the full version of the game.'));
+      return;
+    }
     if (_isRealtime) {
       unawaited(
         _runRemoteAction(
@@ -977,6 +994,10 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
   }
 
   Future<void> _usePowerUp(PowerUpType type) async {
+    if (!BetaFeatureFlags.enablePowerUps) {
+      _showInfo(tr(context, 'Coming soon in the full version of the game.'));
+      return;
+    }
     String? partnerId;
     if (type == PowerUpType.duet) {
       partnerId = await showDialog<String>(
@@ -1299,22 +1320,30 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
                           child: Text(tr(context, 'Details')),
                         ),
                       ),
-                      Semantics(
-                        selected: showPowerUps,
-                        child: TextButton(
-                          key: const ValueKey<String>('details-power-ups-tab'),
-                          onPressed: () =>
-                              setDialogState(() => showPowerUps = true),
-                          style: TextButton.styleFrom(
-                            foregroundColor: showPowerUps
-                                ? SzlagierColors.pink
-                                : null,
+                      if (BetaFeatureFlags.enablePowerUps)
+                        Semantics(
+                          selected: showPowerUps,
+                          child: TextButton(
+                            key: const ValueKey<String>(
+                              'details-power-ups-tab',
+                            ),
+                            onPressed: () =>
+                                setDialogState(() => showPowerUps = true),
+                            style: TextButton.styleFrom(
+                              foregroundColor: showPowerUps
+                                  ? SzlagierColors.pink
+                                  : null,
+                            ),
+                            child: Text(tr(context, 'Power-ups')),
                           ),
-                          child: Text(tr(context, 'Power-ups')),
                         ),
-                      ),
                     ],
                   ),
+                  if (BetaFeatureFlags.isBetaBuild &&
+                      !BetaFeatureFlags.enablePowerUps) ...<Widget>[
+                    const SizedBox(height: 8),
+                    const BetaFeatureNotice(),
+                  ],
                   Flexible(
                     child: ValueListenableBuilder<int>(
                       valueListenable: _revision,
@@ -1631,7 +1660,9 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
     );
     final Widget timelineSection = _buildTimelineArea(active);
     final List<Widget> actionButtons = <Widget>[
-      if (room.rules.enablePowerUps && room.matchStarted)
+      if (BetaFeatureFlags.enablePowerUps &&
+          room.rules.enablePowerUps &&
+          room.matchStarted)
         OutlinedButton.icon(
           onPressed: _showPowerUps,
           icon: const Icon(Icons.bolt),
@@ -1735,6 +1766,11 @@ class _GameBoardScreenState extends State<GameBoardScreen> {
           ),
           child: Wrap(spacing: 8, runSpacing: 8, children: actionButtons),
         ),
+        if (BetaFeatureFlags.isBetaBuild &&
+            !BetaFeatureFlags.enablePowerUps) ...<Widget>[
+          const SizedBox(height: 8),
+          const BetaFeatureNotice(),
+        ],
         const SizedBox(height: 12),
         Container(
           width: double.infinity,

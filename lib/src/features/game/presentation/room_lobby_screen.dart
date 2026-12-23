@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
 import 'package:schlagier/src/core/services/app_services.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
 import 'package:schlagier/src/features/game/presentation/game_board_screen.dart';
@@ -278,14 +279,17 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
         canEdit: isHost && !room.matchStarted,
         roomStream: service?.watchRoom(widget.roomCode),
         onSave: (GameRulesConfig rules) async {
+          final GameRulesConfig buildRules = BetaFeatureFlags.applyToRules(
+            rules,
+          );
           if (service != null) {
             await service.updateRules(
               roomCode: widget.roomCode,
               actorId: viewerId,
-              rules: rules,
+              rules: buildRules,
             );
           } else {
-            room.updateRules(rules);
+            room.updateRules(buildRules);
             if (mounted) setState(() {});
           }
         },
@@ -303,6 +307,9 @@ class _RoomLobbyScreenState extends State<RoomLobbyScreen> {
     if (_service == null) {
       final TrackCard nextTrack = _drawNextCard();
       try {
+        if (!BetaFeatureFlags.enablePowerUps && room.rules.enablePowerUps) {
+          room.rules = BetaFeatureFlags.applyToRules(room.rules);
+        }
         room.startRound(nextTrack);
       } catch (error) {
         _showInfo(error.toString());

@@ -5,14 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/main.dart';
-import 'package:schlagier/src/features/game/presentation/power_up_presentation.dart';
+import 'package:schlagier/src/features/game/presentation/match_settings_dialog.dart';
 import 'package:schlagier/src/features/game/presentation/room_lobby_screen.dart';
 import 'package:schlagier/theme/szlagier_theme.dart';
 
 void main() {
   for (final Locale locale in AppLocalizations.supportedLocales) {
     testWidgets(
-      'landscape details list localizes power-ups in ${locale.languageCode}',
+      'landscape details hides beta power-ups in ${locale.languageCode}',
       (WidgetTester tester) async {
         tester.view.physicalSize = const Size(480, 320);
         tester.view.devicePixelRatio = 1;
@@ -34,117 +34,22 @@ void main() {
         );
         await tester.tap(find.text(strings.text('Details')));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('details-power-ups-tab')),
-        );
-        await tester.pumpAndSettle();
-        for (final PowerUpType type in PowerUpType.values) {
-          final Finder row = find.byKey(
-            ValueKey<String>('details-${type.name}'),
-          );
-          expect(row, findsOneWidget);
-          expect(
-            find.descendant(of: row, matching: find.byIcon(type.icon)),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(
-              of: row,
-              matching: find.text(strings.text(type.nameKey)),
-            ),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(
-              of: row,
-              matching: find.text(strings.text(type.rulesKey)),
-            ),
-            findsOneWidget,
-          );
-        }
-        await tester.ensureVisible(
-          find.byKey(const ValueKey<String>('details-duet')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('details-overview-tab')),
-        );
-        await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey<String>('details-duet')),
+          find.byKey(const ValueKey<String>('details-power-ups-tab')),
           findsNothing,
+        );
+        expect(
+          find.text(
+            strings.text('Coming soon in the full version of the game.'),
+          ),
+          findsNWidgets(2),
         );
         expect(tester.takeException(), isNull);
       },
     );
   }
 
-  for (final Locale locale in AppLocalizations.supportedLocales) {
-    testWidgets('shop previews fit in landscape in ${locale.languageCode}', (
-      WidgetTester tester,
-    ) async {
-      tester.view.physicalSize = const Size(480, 320);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final GameRoom room = GameRoom.demo();
-      room.rules = const GameRulesConfig(
-        enablePowerUps: true,
-        startingPowerUps: 0,
-      );
-      room.startRound(
-        const TrackCard(id: 'test', year: 2000, title: 'T', artist: 'A'),
-      );
-      final AppLocalizations strings = AppLocalizations(locale);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: locale,
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: GameBoardScreen(firebaseReady: false, initialRoom: room),
-        ),
-      );
-      final Finder panelButton = find.text(
-        strings.text(
-          'Power-ups ({count})',
-          args: <String, Object?>{'count': 0},
-        ),
-      );
-      await tester.ensureVisible(panelButton);
-      await tester.tap(panelButton);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(strings.text('Possible power-ups')));
-      await tester.pumpAndSettle();
-      for (final PowerUpType type in PowerUpType.values) {
-        final Finder row = find.byKey(ValueKey<String>('shop-${type.name}'));
-        await tester.ensureVisible(row);
-        await tester.tap(
-          find.descendant(of: row, matching: find.byIcon(Icons.info_outline)),
-        );
-        await tester.pumpAndSettle();
-        final Finder info = find.byKey(const ValueKey<String>('power-up-info'));
-        expect(
-          find.descendant(
-            of: info,
-            matching: find.text(strings.text(type.rulesKey)),
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(
-          find.descendant(of: info, matching: find.text(strings.text('Close'))),
-        );
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }
-    });
-  }
-
-  testWidgets('inventory previews support info, long press and eligible use', (
+  testWidgets('beta table hides power-up controls from existing inventories', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(640, 360);
@@ -160,145 +65,74 @@ void main() {
     room.startRound(
       const TrackCard(id: 'test', year: 2000, title: 'T', artist: 'A'),
     );
-    room.players['alice']!.powerUps.addAll(<PowerUpType>[
-      PowerUpType.bis,
-      PowerUpType.micSteal,
-    ]);
+    room.players['alice']!.powerUps.add(PowerUpType.bis);
     await tester.pumpWidget(
       MaterialApp(
         home: GameBoardScreen(firebaseReady: false, initialRoom: room),
       ),
     );
-    await tester.ensureVisible(find.text('Power-ups (2)'));
-    await tester.tap(find.text('Power-ups (2)'));
-    await tester.pumpAndSettle();
-    final Finder first = find.byKey(const ValueKey<String>('owned-power-up-0'));
-    await tester.ensureVisible(first);
-    await tester.tap(
-      find.descendant(of: first, matching: find.byIcon(Icons.info_outline)),
-    );
-    await tester.pumpAndSettle();
-    Finder info = find.byKey(const ValueKey<String>('power-up-info'));
+    expect(find.byTooltip('Power-ups'), findsNothing);
+    expect(find.byIcon(Icons.bolt), findsNothing);
     expect(
-      find.descendant(
-        of: info,
-        matching: find.byIcon(Icons.replay_circle_filled),
-      ),
+      find.text('Coming soon in the full version of the game.'),
       findsOneWidget,
     );
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
     expect(
-      find.descendant(
-        of: info,
-        matching: find.text(
-          const AppLocalizations(Locale('en')).text(PowerUpType.bis.rulesKey),
-        ),
-      ),
-      findsOneWidget,
+      find.byKey(const ValueKey<String>('details-power-ups-tab')),
+      findsNothing,
     );
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.descendant(
-              of: info,
-              matching: find.widgetWithText(FilledButton, 'Use'),
-            ),
-          )
-          .onPressed,
-      isNotNull,
-    );
-    await tester.tap(find.descendant(of: info, matching: find.text('Close')));
-    await tester.pumpAndSettle();
-
-    final Finder second = find.byKey(
-      const ValueKey<String>('owned-power-up-1'),
-    );
-    await tester.ensureVisible(second);
-    await tester.longPress(second);
-    await tester.pumpAndSettle();
-    info = find.byKey(const ValueKey<String>('power-up-info'));
-    expect(
-      find.descendant(of: info, matching: find.byIcon(Icons.mic)),
-      findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(
-            find.descendant(
-              of: info,
-              matching: find.widgetWithText(FilledButton, 'Use'),
-            ),
-          )
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.descendant(of: info, matching: find.text('Close')));
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(first);
-    await tester.longPress(first);
-    await tester.pumpAndSettle();
-    info = find.byKey(const ValueKey<String>('power-up-info'));
-    await tester.tap(
-      find.descendant(
-        of: info,
-        matching: find.widgetWithText(FilledButton, 'Use'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('power-up-info')), findsNothing);
-    expect(find.text('Power-ups (1)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('shop catalog previews every possible random power-up', (
+  testWidgets('beta match settings disable and clear power-ups on save', (
     WidgetTester tester,
   ) async {
-    tester.view.physicalSize = const Size(640, 360);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final GameRoom room = GameRoom.demo();
-    room.rules = const GameRulesConfig(
-      enablePowerUps: true,
-      startingPowerUps: 0,
-    );
-    room.startRound(
-      const TrackCard(id: 'test', year: 2000, title: 'T', artist: 'A'),
-    );
+    GameRulesConfig? savedRules;
     await tester.pumpWidget(
       MaterialApp(
-        home: GameBoardScreen(firebaseReady: false, initialRoom: room),
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: FilledButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => MatchSettingsDialog(
+                  initialRules: const GameRulesConfig(
+                    enablePowerUps: true,
+                    startingPowerUps: 2,
+                  ),
+                  canEdit: true,
+                  onSave: (GameRulesConfig rules) async {
+                    savedRules = rules;
+                  },
+                ),
+              ),
+              child: const Text('Open settings'),
+            ),
+          ),
+        ),
       ),
     );
-    await tester.ensureVisible(find.text('Power-ups (0)'));
-    await tester.tap(find.text('Power-ups (0)'));
+    await tester.tap(find.text('Open settings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Possible power-ups'));
-    await tester.pumpAndSettle();
-    for (final PowerUpType type in PowerUpType.values) {
-      final Finder row = find.byKey(ValueKey<String>('shop-${type.name}'));
-      expect(row, findsOneWidget);
-      expect(
-        find.descendant(of: row, matching: find.byIcon(type.icon)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: row, matching: find.byIcon(Icons.info_outline)),
-        findsOneWidget,
-      );
-    }
-    final Finder row = find.byKey(const ValueKey<String>('shop-duet'));
-    await tester.ensureVisible(row);
-    await tester.longPress(row);
-    await tester.pumpAndSettle();
-    final Finder info = find.byKey(const ValueKey<String>('power-up-info'));
-    expect(
-      find.descendant(of: info, matching: find.byIcon(Icons.group)),
-      findsOneWidget,
+    final Finder powerUpSwitch = find.widgetWithText(
+      SwitchListTile,
+      'Enable power-ups',
     );
-    expect(find.descendant(of: info, matching: find.text('Use')), findsNothing);
-    await tester.tap(find.descendant(of: info, matching: find.text('Close')));
+    expect(tester.widget<SwitchListTile>(powerUpSwitch).value, isFalse);
+    expect(tester.widget<SwitchListTile>(powerUpSwitch).onChanged, isNull);
+    final Finder startingPowerUps = find.byKey(
+      const ValueKey<String>('powerups-0'),
+    );
+    expect(
+      tester.widget<DropdownButtonFormField<int>>(startingPowerUps).onChanged,
+      isNull,
+    );
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
+    expect(savedRules?.enablePowerUps, isFalse);
+    expect(savedRules?.startingPowerUps, 0);
     expect(tester.takeException(), isNull);
   });
 

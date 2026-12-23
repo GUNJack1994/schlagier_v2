@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:schlagier/l10n/app_locale_controller.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
+import 'package:schlagier/src/core/widgets/beta_release_widgets.dart';
+import 'package:schlagier/src/features/feedback/presentation/feedback_dialog.dart';
 import 'package:schlagier/theme/szlagier_theme.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -99,6 +102,30 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => _selectLanguage(context),
             ),
           ),
+          if (BetaFeatureFlags.isBetaBuild) ...<Widget>[
+            const SizedBox(height: 12),
+            Card(
+              color: SzlagierColors.panel,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: const Color(0xFF06B6D4).withValues(alpha: 0.55),
+                ),
+              ),
+              child: ListTile(
+                leading: const BetaBadge(),
+                title: Text(
+                  tr(
+                    context,
+                    'Some features are still in testing or reserved for the full release.',
+                  ),
+                  style: const TextStyle(color: Color(0xFFD8E5F5)),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          const FeedbackButton(screenName: 'settings'),
         ],
       ),
     );
