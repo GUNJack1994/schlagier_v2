@@ -300,61 +300,16 @@ void main() {
   ];
 
   group('Game setup on two phones', () {
-    testWidgets('power-up preview tracks live inventory changes', (
-      WidgetTester tester,
-    ) async {
-      await setUpTable(tester, landscape: true);
-      await table.startWith(
-        aliceTimeline: aliceBase,
-        bobTimeline: bobBase,
-        roundTrack: _card('preview-power', 2010),
-        rules: const GameRulesConfig(
-          enablePowerUps: true,
-          startingPowerUps: 0,
-          useMidTrack40sClip: true,
-        ),
-      );
-      await table.writeRoom((GameRoom room) {
-        room.players['alice']!.powerUps.add(PowerUpType.bis);
-      });
-      await table.alice.tap(table.alice.button('Play track'));
-      await table.alice.tap(table.alice.within(find.byTooltip('Power-ups')));
-      final Finder owned = table.alice.within(
-        find.byKey(const ValueKey<String>('owned-power-up-0')),
-      );
-      await table.alice.tap(
-        find.descendant(of: owned, matching: find.byIcon(Icons.info_outline)),
-      );
-      final Finder info = table.alice.within(
-        find.byKey(const ValueKey<String>('power-up-info')),
-      );
-      final Finder use = find.descendant(
-        of: info,
-        matching: find.widgetWithText(FilledButton, 'Use'),
-      );
-      expect(table.alice.isEnabled(use), isTrue);
-      await table.writeRoom((GameRoom room) {
-        room.players['alice']!.powerUps.clear();
-      });
-      expect(table.alice.isEnabled(use), isFalse);
-      await table.writeRoom((GameRoom room) {
-        room.players['alice']!.powerUps.add(PowerUpType.bis);
-      });
-      expect(table.alice.isEnabled(use), isTrue);
-      await table.alice.tap(use);
-      expect((await table.room()).clipExtraSeconds, 20);
-      expect((await table.room()).players['alice']!.powerUps, isEmpty);
-    });
-
     testWidgets(
-      'power-ups synchronize, swap a playing track and extend the clip',
+      'beta start disables configured power-ups but keeps the game playable',
       (WidgetTester tester) async {
-        await setUpTable(tester);
+        await setUpTable(tester, landscape: true);
         await table.startWith(
           aliceTimeline: aliceBase,
           bobTimeline: bobBase,
-          roundTrack: _card('old-power', 2010),
-          extraTracks: <TrackCard>[_card('new-power', 2011)],
+          roundTrack: _card('preview-power', 2010),
+          aliceTokens: 0,
+          bobTokens: 3,
           rules: const GameRulesConfig(
             enablePowerUps: true,
             startingPowerUps: 0,
@@ -363,33 +318,49 @@ void main() {
         );
         await table.writeRoom((GameRoom room) {
           room.players['alice']!.powerUps.add(PowerUpType.bis);
-          room.players['bob']!.powerUps.add(PowerUpType.forcedTrackSwap);
         });
+        expect((await table.room()).rules.enablePowerUps, isFalse);
+        expect((await table.room()).rules.startingPowerUps, 0);
+        expect((await table.room()).players['alice']!.tokensCount, 0);
+        expect((await table.room()).players['bob']!.tokensCount, 3);
+        expect(table.alice.outlined('Power-ups (1)'), findsNothing);
         await table.alice.tap(table.alice.button('Play track'));
         expect(table.alice.text('Close player'), findsOneWidget);
-        final String oldTrackId = (await table.room()).currentTrack!.id;
-        await table.bob.tap(table.bob.outlined('Power-ups (1)'));
-        await table.bob.tap(table.bob.button('Use'));
-        expect(
-          (await table.room()).currentTrack!.id,
-          oldTrackId == 'old-power' ? 'new-power' : 'old-power',
-        );
-        expect((await table.room()).players['bob']!.powerUps, isEmpty);
-        expect(table.alice.text('Close player'), findsNothing);
-        await table.alice.tap(table.alice.button('Play track'));
-        await table.alice.tap(table.alice.within(find.byTooltip('Power-ups')));
-        await table.alice.tap(table.alice.button('Use'));
-        expect((await table.room()).clipExtraSeconds, 20);
-        expect(table.alice.lastClipExtraSeconds, 20);
+        expect(table.alice.within(find.byTooltip('Power-ups')), findsNothing);
         await table.alice.tap(table.alice.button('Close player'));
-        await table.bob.tap(table.bob.outlined('Power-ups (0)'));
-        await table.bob.tap(
-          table.bob.text('Shop: random power-up (-2 tokens)'),
-        );
-        expect((await table.room()).players['bob']!.tokensCount, 0);
-        expect((await table.room()).players['bob']!.powerUps.length, 1);
+        expect(table.alice.button('Play track'), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('beta multiplayer boards hide legacy power-up inventories', (
+      WidgetTester tester,
+    ) async {
+      await setUpTable(tester);
+      await table.startWith(
+        aliceTimeline: aliceBase,
+        bobTimeline: bobBase,
+        roundTrack: _card('old-power', 2010),
+        extraTracks: <TrackCard>[_card('new-power', 2011)],
+        rules: const GameRulesConfig(
+          enablePowerUps: true,
+          startingPowerUps: 0,
+          useMidTrack40sClip: true,
+        ),
+      );
+      await table.writeRoom((GameRoom room) {
+        room.players['alice']!.powerUps.add(PowerUpType.bis);
+        room.players['bob']!.powerUps.add(PowerUpType.forcedTrackSwap);
+      });
+      expect(table.alice.outlined('Power-ups (1)'), findsNothing);
+      expect(table.bob.outlined('Power-ups (1)'), findsNothing);
+      await table.alice.tap(table.alice.button('Play track'));
+      expect(table.alice.text('Close player'), findsOneWidget);
+      expect(table.alice.within(find.byTooltip('Power-ups')), findsNothing);
+      await table.alice.tap(table.alice.button('Close player'));
+      expect(table.alice.button('Play track'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('inactive player previews their live timeline in landscape', (
       WidgetTester tester,
@@ -486,16 +457,18 @@ void main() {
       await table.alice.tap(
         table.alice.text('30-second clip starting at 40 seconds'),
       );
-      await table.alice.tap(table.alice.text('Enable power-ups'));
-      await table.alice.tap(
-        table.alice.within(find.byKey(const ValueKey<String>('powerups-1'))),
+      final SwitchListTile powerUps = tester.widget<SwitchListTile>(
+        table.alice.within(
+          find.widgetWithText(SwitchListTile, 'Enable power-ups'),
+        ),
       );
-      await table.alice.tap(table.alice.text('2').last);
+      expect(powerUps.value, isFalse);
+      expect(powerUps.onChanged, isNull);
       await table.alice.tap(table.alice.button('Save'));
       expect((await table.room()).rules.cardsToWin, 5);
       expect((await table.room()).rules.useMidTrack40sClip, isTrue);
-      expect((await table.room()).rules.enablePowerUps, isTrue);
-      expect((await table.room()).rules.startingPowerUps, 2);
+      expect((await table.room()).rules.enablePowerUps, isFalse);
+      expect((await table.room()).rules.startingPowerUps, 0);
       expect((await table.room()).players['alice']!.tokensCount, 0);
       expect((await table.room()).players['bob']!.tokensCount, 0);
       expect(
@@ -517,7 +490,7 @@ void main() {
       expect(guestClip.value, isTrue);
       expect(guestClip.onChanged, isNull);
       expect(
-        table.bob.within(find.byKey(const ValueKey<String>('powerups-2'))),
+        table.bob.within(find.byKey(const ValueKey<String>('powerups-0'))),
         findsOneWidget,
       );
     });

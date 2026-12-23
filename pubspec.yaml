@@ -44,7 +44,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   mobile_scanner: 7.5.0
   shared_preferences: ^2.5.3
-
+  package_info_plus: ^10.2.2
+  http: ^1.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

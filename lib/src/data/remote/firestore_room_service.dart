@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 
 class RoomActionException implements Exception {
@@ -211,8 +212,14 @@ class FirestoreRoomService {
       roomCode: roomCode,
       actorId: actorId,
       requiresTurnOwner: true,
-      mutate: (GameRoom room) => room.startRound(track),
+      mutate: (GameRoom room) {
+        if (!BetaFeatureFlags.enablePowerUps && room.rules.enablePowerUps) {
+          room.rules = BetaFeatureFlags.applyToRules(room.rules);
+        }
+        room.startRound(track);
+      },
       startingMatch: true,
+      changingRules: true,
     );
   }
 

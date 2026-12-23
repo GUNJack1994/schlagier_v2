@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
+import 'package:schlagier/src/core/widgets/beta_release_widgets.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 
 class MatchSettingsDialog extends StatefulWidget {
@@ -37,7 +39,7 @@ class _MatchSettingsDialogState extends State<MatchSettingsDialog> {
       _error = null;
     });
     try {
-      await widget.onSave!(_rules);
+      await widget.onSave!(BetaFeatureFlags.applyToRules(_rules));
       if (mounted) Navigator.of(context).pop();
     } catch (error) {
       if (mounted) {
@@ -50,6 +52,8 @@ class _MatchSettingsDialogState extends State<MatchSettingsDialog> {
   }
 
   Widget _content(GameRulesConfig rules, {required bool editable}) {
+    final bool powerUpsEnabled =
+        BetaFeatureFlags.enablePowerUps && rules.enablePowerUps;
     return SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -110,16 +114,26 @@ class _MatchSettingsDialogState extends State<MatchSettingsDialog> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(tr(context, 'Enable power-ups')),
-            value: rules.enablePowerUps,
-            onChanged: editable && !_saving
+            value: powerUpsEnabled,
+            onChanged: BetaFeatureFlags.enablePowerUps && editable && !_saving
                 ? (bool value) => setState(
                     () => _rules = _rules.copyWith(enablePowerUps: value),
                   )
                 : null,
           ),
+          if (BetaFeatureFlags.isBetaBuild &&
+              !BetaFeatureFlags.enablePowerUps) ...<Widget>[
+            const SizedBox(height: 4),
+            const BetaFeatureNotice(),
+            const SizedBox(height: 12),
+          ],
           DropdownButtonFormField<int>(
-            key: ValueKey<String>('powerups-${rules.startingPowerUps}'),
-            initialValue: rules.startingPowerUps,
+            key: ValueKey<String>(
+              'powerups-${BetaFeatureFlags.enablePowerUps ? rules.startingPowerUps : 0}',
+            ),
+            initialValue: BetaFeatureFlags.enablePowerUps
+                ? rules.startingPowerUps
+                : 0,
             decoration: InputDecoration(
               labelText: tr(context, 'Starting power-ups per player'),
             ),
@@ -131,7 +145,11 @@ class _MatchSettingsDialogState extends State<MatchSettingsDialog> {
                   ),
                 )
                 .toList(),
-            onChanged: editable && !_saving && rules.enablePowerUps
+            onChanged:
+                BetaFeatureFlags.enablePowerUps &&
+                    editable &&
+                    !_saving &&
+                    rules.enablePowerUps
                 ? (int? value) => setState(
                     () => _rules = _rules.copyWith(startingPowerUps: value),
                   )

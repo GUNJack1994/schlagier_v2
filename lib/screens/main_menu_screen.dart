@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/screens/qr_scanner_screen.dart';
 import 'package:schlagier/screens/settings_screen.dart';
+import 'package:schlagier/src/core/config/beta_feature_flags.dart';
 import 'package:schlagier/src/core/services/app_services.dart';
+import 'package:schlagier/src/core/widgets/beta_release_widgets.dart';
 import 'package:schlagier/src/data/remote/firestore_room_service.dart';
+import 'package:schlagier/src/features/feedback/presentation/feedback_dialog.dart';
 import 'package:schlagier/src/features/game/domain/game_models.dart';
 import 'package:schlagier/src/features/game/presentation/power_up_presentation.dart';
 import 'package:schlagier/src/features/lobby/presentation/lobby_screen.dart';
@@ -58,11 +61,29 @@ class MainMenuScreen extends StatelessWidget {
                         SzlagierColors.purple,
                         SzlagierColors.pink,
                       ],
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const QrScannerScreen(),
-                        ),
-                      ),
+                      disabled: !BetaFeatureFlags.enableSinglePlayerMode,
+                      onTap: () {
+                        if (!BetaFeatureFlags.enableSinglePlayerMode) {
+                          ScaffoldMessenger.of(context)
+                            ..hideCurrentSnackBar()
+                            ..showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  tr(
+                                    context,
+                                    'Coming soon in the full version of the game.',
+                                  ),
+                                ),
+                              ),
+                            );
+                          return;
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const QrScannerScreen(),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -235,16 +256,33 @@ class _MenuHeader extends StatelessWidget {
                     ),
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(
-                        'SZLAGIER 🎵',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 36,
-                          fontWeight: FontWeight.w900,
-                          shadows: <Shadow>[
-                            Shadow(color: Color(0xFF06B6D4), blurRadius: 18),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Text(
+                            'SZLAGIER 🎵',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 36,
+                              fontWeight: FontWeight.w900,
+                              shadows: <Shadow>[
+                                Shadow(
+                                  color: Color(0xFF06B6D4),
+                                  blurRadius: 18,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (BetaFeatureFlags.isBetaBuild) ...<Widget>[
+                            const SizedBox(width: 8),
+                            const BetaBadge(),
+                            const SizedBox(width: 2),
+                            const FeedbackButton(
+                              screenName: 'main_menu',
+                              iconOnly: true,
+                            ),
                           ],
-                        ),
+                        ],
                       ),
                     ),
                   ],
@@ -277,6 +315,7 @@ class _MenuButton extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.gradient,
+    this.disabled = false,
   });
 
   final String label;
@@ -284,6 +323,7 @@ class _MenuButton extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final List<Color>? gradient;
+  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
@@ -295,7 +335,10 @@ class _MenuButton extends StatelessWidget {
           color: gradient == null ? SzlagierColors.panel : null,
           gradient: gradient == null ? null : LinearGradient(colors: gradient!),
           borderRadius: BorderRadius.circular(gradient == null ? 16 : 18),
-          border: Border.all(color: color, width: 1.3),
+          border: Border.all(
+            color: color.withValues(alpha: disabled ? 0.55 : 1),
+            width: 1.3,
+          ),
           boxShadow: gradient == null
               ? null
               : <BoxShadow>[
@@ -316,7 +359,9 @@ class _MenuButton extends StatelessWidget {
                 children: <Widget>[
                   Icon(
                     icon,
-                    color: gradient == null ? color : Colors.white,
+                    color: gradient == null
+                        ? color.withValues(alpha: disabled ? 0.55 : 1)
+                        : Colors.white,
                     size: 28,
                   ),
                   const SizedBox(width: 14),

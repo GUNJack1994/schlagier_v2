@@ -1,10 +1,9 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:schlagier/src/core/config/firebase_bootstrap.dart';
+import 'package:schlagier/src/core/services/app_display_mode.dart';
 import 'package:schlagier/l10n/app_locale_controller.dart';
 import 'package:schlagier/l10n/app_localizations.dart';
 import 'package:schlagier/screens/main_menu_screen.dart';
@@ -16,25 +15,12 @@ export 'src/features/lobby/presentation/lobby_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await _applyDisplayMode();
+  await AppDisplayMode.apply();
   final AppLocaleController localeController = await AppLocaleController.load();
   final bool firebaseReady = await FirebaseBootstrap.tryInitialize();
   runApp(
     MyApp(firebaseReady: firebaseReady, localeController: localeController),
   );
-}
-
-Future<void> _applyDisplayMode() async {
-  await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-    await const MethodChannel(
-      'schlagier/fullscreen',
-    ).invokeMethod<void>('hideSystemBars');
-  }
 }
 
 class MyApp extends StatefulWidget {
@@ -68,7 +54,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(_applyDisplayMode());
+      unawaited(AppDisplayMode.apply());
     }
   }
 
